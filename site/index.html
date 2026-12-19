@@ -19,14 +19,14 @@
       <span>All data simulated</span>
       <span>Networks run in your browser</span>
     </div>
-    <nav class="toc"><a href="#lab">Interactive lab</a><a href="#findings">Findings</a><a href="#method">Method</a><a href="#limits">Limitations</a><a href="#reproduce">Reproduce</a></nav>
+    <nav class="toc"><a href="#lab">Interactive lab</a><a href="#findings">Findings</a><a href="#method">Method</a><a href="#limits">Limitations</a><a href="#related">Related work</a><a href="#refs">References</a><a href="#reproduce">Reproduce</a></nav>
   </div>
 </header>
 
 <main class="wrap">
   <section id="lab">
     <h2>Interactive lab</h2>
-    <p class="chart-sub" style="font-size:14px;max-width:720px">A dealer sells one 30-day at-the-money call on a stock at 100 and hedges by trading the stock daily. Pick a market, a volatility and a transaction cost. Your browser simulates the paths and runs all three hedgers on the same ones.</p>
+    <p class="chart-sub" style="font-size:14px;max-width:720px">A dealer sells one 30-day at-the-money call on a stock at 100 and hedges by trading the stock daily. Pick a market, a volatility and a transaction cost. Your browser simulates the paths and runs all four hedgers on the same ones.</p>
     <div class="lab">
       <div class="panel controls" aria-label="Simulation controls">
         <div class="ctl">
@@ -54,6 +54,7 @@
             <option value="gbm">GBM</option>
             <option value="merton">Merton jumps</option>
             <option value="heston">Heston</option>
+            <option value="mixture">Mixture of all three (robust)</option>
           </select>
           <small>Pick a different model to test misspecification.</small>
         </div>

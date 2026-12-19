@@ -1,6 +1,6 @@
 :root {
   --bg: #fbfaf7; --panel: #ffffff; --ink: #1b1d22; --muted: #5d6270; --line: #e4e1d9; --grid: #ece9e2;
-  --accent: #1f5fbf; --delta: #6b7280; --ww: #c27a12; --nn: #0f8a7e; --bad: #b4372f; --good: #1d7a43;
+  --accent: #1f5fbf; --delta: #6b7280; --leland: #8a4fc4; --ww: #c27a12; --nn: #0f8a7e; --bad: #b4372f; --good: #1d7a43;
   --font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -9,7 +9,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #111317; --panel: #181b21; --ink: #e8e6e1; --muted: #9aa0ac; --line: #2a2e36; --grid: #23272e;
-    --accent: #7aa7ff; --delta: #9ca3af; --ww: #e7a23b; --nn: #3cc4b4; --bad: #ef7d74; --good: #5cc787;
+    --accent: #7aa7ff; --delta: #9ca3af; --leland: #c09af0; --ww: #e7a23b; --nn: #3cc4b4; --bad: #ef7d74; --good: #5cc787;
     color-scheme: dark;
   }
 }
@@ -94,3 +94,4 @@ footer { border-top: 1px solid var(--line); margin-top: 64px; padding: 24px 0 48
 .small-multiples .chart-title { font-family: var(--font-ui); font-size: 13px; margin: 0; }
 tr.grp td { border-top: 2px solid var(--line); }
 @media (max-width: 700px) { .small-multiples { grid-template-columns: 1fr; } }
+.refs li { font-size: 14px !important; line-height: 1.55 !important; margin-bottom: 6px; }

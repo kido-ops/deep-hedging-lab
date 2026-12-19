@@ -11,7 +11,7 @@ self.onmessage = async ({ data: p }) => {
   const spot = simulate(p.model, p.vol, n, p.seed);
   const belief = p.belief === "fixed" ? 0.2 : p.vol;
   const net = nets[p.trainedOn === "same" ? p.model : p.trainedOn];
-  const policies = { delta: HEDGERS.delta(), ww: HEDGERS.ww(), nn: HEDGERS.nn(net) };
+  const policies = { delta: HEDGERS.delta(), leland: HEDGERS.leland(), ww: HEDGERS.ww(), nn: HEDGERS.nn(net) };
   const res = {}, pls = {};
   for (const [k, pol] of Object.entries(policies)) {
     const r = runHedger(pol, spot, n, belief, p.cost);
@@ -19,7 +19,7 @@ self.onmessage = async ({ data: p }) => {
     pls[k] = r.pl;
   }
   // common histogram over the central 99% of all P&Ls
-  const all = Float64Array.from([...pls.delta, ...pls.ww, ...pls.nn]).sort();
+  const all = Float64Array.from([...pls.delta, ...pls.leland, ...pls.ww, ...pls.nn]).sort();
   const lo = all[Math.floor(0.005 * all.length)], hi = all[Math.floor(0.995 * all.length)], bins = 50;
   const edges = Array.from({ length: bins + 1 }, (_, i) => lo + ((hi - lo) * i) / bins);
   const hist = {};

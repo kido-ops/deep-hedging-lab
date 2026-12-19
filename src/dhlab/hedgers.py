@@ -49,16 +49,32 @@ class WhalleyWilmott(Hedger):
 
     name = "ww"
 
-    def __init__(self, a: float = 1.0) -> None:
+    def __init__(self, a: float = 1.0, scale: float = 1.0) -> None:
         super().__init__()
         self.a = a
+        self.scale = scale  # multiplier on the band half-width (1 = textbook WW)
 
     def step(self, log_moneyness, tau, vol, cost, prev):
         delta = bs_european_delta(log_moneyness, tau, vol)
         spot = STRIKE * log_moneyness.exp()
         gamma = bs_european_gamma(log_moneyness, tau, vol, strike=STRIKE)
-        width = ww_width(gamma, spot, cost, a=self.a)
+        width = self.scale * ww_width(gamma, spot, cost, a=self.a)
         return clamp(prev, delta - width, delta + width)
+
+
+def leland_vol(vol: Tensor, cost: Tensor, dt: float = DT) -> Tensor:
+    """Leland (1985) adjusted volatility for the option writer:
+    sigma_L^2 = sigma^2 (1 + sqrt(2/pi) k / (sigma sqrt(dt))), k = 2c the round-trip cost."""
+    return vol * (1.0 + math.sqrt(2.0 / math.pi) * 2.0 * cost / (vol * math.sqrt(dt))).sqrt()
+
+
+class Leland(Hedger):
+    """Delta hedge every period at Leland's cost-adjusted volatility."""
+
+    name = "leland"
+
+    def step(self, log_moneyness, tau, vol, cost, prev):
+        return bs_european_delta(log_moneyness, tau, leland_vol(vol, cost))
 
 
 def nn_features(log_moneyness: Tensor, tau: Tensor, vol: Tensor, cost: Tensor) -> Tensor:
@@ -126,7 +142,7 @@ def rollout(hedger: Hedger, spot: Tensor, vol: float | Tensor, cost: float | Ten
 
 
 def hedger_by_name(name: str) -> Hedger:
-    return {"naked": NoHedge, "delta": BSDelta, "ww": WhalleyWilmott}[name]()
+    return {"naked": NoHedge, "delta": BSDelta, "ww": WhalleyWilmott, "leland": Leland}[name]()
 
 
 assert math.isclose(MATURITY, N_STEPS * DT)

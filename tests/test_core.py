@@ -105,3 +105,26 @@ def test_training_is_reproducible_and_learns():
     for pa, pb in zip(net_a.parameters(), net_b.parameters()):
         assert torch.equal(pa, pb)
     assert all(math.isfinite(h) for h in hist_a)
+
+
+def test_leland_vol_and_hedge():
+    from dhlab.hedgers import Leland, leland_vol
+
+    v = torch.tensor(0.2)
+    assert leland_vol(v, torch.tensor(0.0)).item() == pytest.approx(0.2)
+    assert leland_vol(v, torch.tensor(0.001)).item() > 0.2
+    spot = Market("gbm", 0.2).simulate(100, generator_seed=9)
+    assert torch.allclose(rollout(Leland(), spot, 0.2, 0.0), rollout(BSDelta(), spot, 0.2, 0.0))
+
+
+def test_scaled_ww_interpolates_between_delta_and_textbook():
+    spot = Market("gbm", 0.2).simulate(2000, generator_seed=3)
+    tv = {k: turnover(rollout(WhalleyWilmott(scale=k), spot, 0.2, 0.002)).mean().item() for k in [0.5, 1.0, 2.0]}
+    assert torch.allclose(rollout(WhalleyWilmott(scale=1.0), spot, 0.2, 0.002), rollout(WhalleyWilmott(), spot, 0.2, 0.002))
+    assert tv[0.5] > tv[1.0] > tv[2.0]
+
+
+def test_mixture_training_runs_and_is_reproducible():
+    a, _ = train("mixture", seed=1, steps=4, paths_per_condition=128, conditions_per_step=3, log_every=0)
+    b, _ = train("mixture", seed=1, steps=4, paths_per_condition=128, conditions_per_step=3, log_every=0)
+    assert all(torch.equal(p, q) for p, q in zip(a.parameters(), b.parameters()))

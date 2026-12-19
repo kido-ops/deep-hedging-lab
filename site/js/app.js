@@ -3,7 +3,7 @@ import { renderNote } from "./note.js";
 
 const $ = (id) => document.getElementById(id);
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const NAMES = { delta: "BS delta", ww: "Whalley-Wilmott", nn: "Neural band" };
+const NAMES = { delta: "BS delta", leland: "Leland", ww: "Whalley-Wilmott", nn: "Neural band" };
 const MODEL_DESC = {
   gbm: "Geometric Brownian motion: the Black-Scholes world.",
   merton: "Merton jump-diffusion: ~8 jumps a year, mean −2%, sd 4%. Total vol matches the slider.",
@@ -45,7 +45,7 @@ worker.onmessage = ({ data }) => {
   busy = false;
   if (pending) { pending = false; run(); }
   last = data; render(data);
-  $("status").textContent = `${state.n.toLocaleString("en-US")} paths × 30 days × 3 hedgers in ${Math.round(data.ms)} ms`;
+  $("status").textContent = `${state.n.toLocaleString("en-US")} paths × 30 days × 4 hedgers in ${Math.round(data.ms)} ms`;
 };
 
 function updateLabels() {
@@ -57,8 +57,8 @@ function updateLabels() {
 
 const fmt = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d) : "–");
 function render(d) {
-  const colors = { delta: css("--delta"), ww: css("--ww"), nn: css("--nn") };
-  const keys = ["delta", "ww", "nn"];
+  const colors = { delta: css("--delta"), leland: css("--leland"), ww: css("--ww"), nn: css("--nn") };
+  const keys = ["delta", "leland", "ww", "nn"];
   const best = (f) => keys.reduce((a, b) => (d.res[b][f] < d.res[a][f] ? b : a));
   const bp = best("price"), bc = best("cvar95"), bs = best("std");
   $("metrics").innerHTML =
@@ -74,7 +74,7 @@ function render(d) {
 
   const mids = d.edges.slice(0, -1).map((e, i) => (e + d.edges[i + 1]) / 2);
   drawChart($("hist"), {
-    series: keys.map((k) => ({ x: mids, y: d.hist[k], color: colors[k], width: 2 })),
+    series: keys.map((k) => ({ x: mids, y: d.hist[k], color: colors[k], width: k === "leland" ? 1.4 : 2, dash: k === "leland" ? [4, 3] : [] })),
     xLabel: "P&L at maturity", yLabel: "density", yFmt: (v) => v.toFixed(2), xFmt: (v) => v.toFixed(1),
     yDomain: [0, Math.max(...keys.flatMap((k) => d.hist[k])) * 1.08],
   });
@@ -92,7 +92,7 @@ function render(d) {
       { x: td, lo: d.bands.wwLo, hi: d.bands.wwHi, color: alpha(colors.ww, 0.16) },
       { x: td, lo: d.bands.nnLo, hi: d.bands.nnHi, color: alpha(colors.nn, 0.2) },
     ],
-    series: keys.map((k) => ({ x: days, y: d.res[k].unit, color: colors[k], width: k === "delta" ? 1.5 : 2.2, step: true })),
+    series: keys.map((k) => ({ x: days, y: d.res[k].unit, color: colors[k], width: k === "delta" || k === "leland" ? 1.4 : 2.2, dash: k === "leland" ? [4, 3] : [], step: true })),
     xLabel: "trading day", height: 220, yFmt: (v) => v.toFixed(1),
     yDomain: [Math.min(0, ...d.bands.nnLo, ...d.bands.wwLo) - 0.02, Math.max(1, ...d.bands.nnHi, ...d.bands.wwHi) + 0.02],
   });

@@ -13,7 +13,7 @@ from pathlib import Path
 import torch
 
 from .hedgers import BandNet
-from .markets import MODELS
+from .train import TRAIN_MODELS
 from .train import ROOT, model_path
 
 SITE = ROOT / "site"
@@ -37,7 +37,7 @@ def main() -> None:
     out = SITE / "data"
     out.mkdir(parents=True, exist_ok=True)
     nets = {}
-    for m in MODELS:
+    for m in TRAIN_MODELS:
         net = BandNet()
         net.load_state_dict(torch.load(model_path(m, EXPORT_SEED), weights_only=True))
         nets[m] = net_to_dict(net)

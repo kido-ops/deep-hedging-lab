@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from dhlab.export import net_to_dict
-from dhlab.hedgers import BandNet, BSDelta, WhalleyWilmott, rollout
+from dhlab.hedgers import BandNet, BSDelta, Leland, WhalleyWilmott, rollout
 from dhlab.markets import MATURITY, MODELS, Market
 from dhlab.metrics import hedge_pl, summarize
 
@@ -70,12 +70,12 @@ def test_js_hedgers_match_python_metrics():
     n, cost = 40_000, 0.001
     js = run_node(
         """const s = E.simulate('gbm', 0.2, P.n, 5); const out = {};
-for (const k of ['delta','ww']) { const r = E.runHedger(E.HEDGERS[k](), s, P.n, 0.2, P.cost); out[k] = E.summarize(r.pl, r.turnover); }
+for (const k of ['delta','leland','ww']) { const r = E.runHedger(E.HEDGERS[k](), s, P.n, 0.2, P.cost); out[k] = E.summarize(r.pl, r.turnover); }
 console.log(JSON.stringify(out));""",
         {"n": n, "cost": cost},
     )
     spot = Market("gbm", 0.2).simulate(n, generator_seed=5)
-    for name, h in {"delta": BSDelta(), "ww": WhalleyWilmott()}.items():
+    for name, h in {"delta": BSDelta(), "leland": Leland(), "ww": WhalleyWilmott()}.items():
         u = rollout(h, spot, 0.2, cost)
         py = summarize(hedge_pl(spot, u, cost), u, spot, cost)
         assert js[name]["price"] == pytest.approx(py["price"], rel=0.02)

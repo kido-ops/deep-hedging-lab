@@ -14,6 +14,8 @@ from .metrics import entropic, hedge_pl
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = ROOT / "models"
+MIXTURE = "mixture"  # trained on a random market model per condition
+TRAIN_MODELS = (*MODELS, MIXTURE)
 
 
 def sample_condition(gen: torch.Generator) -> tuple[float, float]:
@@ -43,7 +45,9 @@ def train(
         losses = []
         for _ in range(conditions_per_step):
             cost, vol = sample_condition(gen)
-            spot = Market(model, vol).simulate(paths_per_condition)
+            # "mixture": domain randomisation over the three market models
+            m = MODELS[int(torch.randint(len(MODELS), (1,), generator=gen))] if model == MIXTURE else model
+            spot = Market(m, vol).simulate(paths_per_condition)
             unit = rollout(net, spot, vol, cost)
             losses.append(entropic(hedge_pl(spot, unit, cost)))
         loss = torch.stack(losses).mean()
@@ -64,7 +68,7 @@ def model_path(model: str, seed: int) -> Path:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--models", nargs="+", default=list(MODELS))
+    p.add_argument("--models", nargs="+", default=list(TRAIN_MODELS))
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     p.add_argument("--steps", type=int, default=1500)
     args = p.parse_args()

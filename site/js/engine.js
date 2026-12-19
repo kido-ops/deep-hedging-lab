@@ -101,6 +101,8 @@ export function bsPrice(vol, tau = MATURITY) {
   const a = d1(0, tau, vol), b = a - vol * Math.sqrt(tau);
   return S0 * ncdf(a) - STRIKE * ncdf(b);
 }
+// Leland (1985): delta at an adjusted vol, sigma_L^2 = sigma^2 (1 + sqrt(2/pi) * 2c / (sigma sqrt(dt)))
+export const lelandVol = (vol, cost) => vol * Math.sqrt(1 + (Math.sqrt(2 / Math.PI) * 2 * cost) / (vol * Math.sqrt(DT)));
 export const wwWidth = (lm, tau, vol, cost, a = RISK_AVERSION) =>
   Math.cbrt((cost * 1.5 * bsGamma(lm, tau, vol) ** 2 * STRIKE * Math.exp(lm)) / a);
 
@@ -132,6 +134,7 @@ const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
 export const HEDGERS = {
   naked: () => () => 0,
   delta: () => (lm, tau, vol) => bsDelta(lm, tau, vol),
+  leland: () => (lm, tau, vol, cost) => bsDelta(lm, tau, lelandVol(vol, cost)),
   ww: () => (lm, tau, vol, cost, prev) => { const d = bsDelta(lm, tau, vol), w = wwWidth(lm, tau, vol, cost); return clamp(prev, d - w, d + w); },
   nn: (net) => (lm, tau, vol, cost, prev) => { const [lo, hi] = nnBand(net, lm, tau, vol, cost); return clamp(prev, lo, hi); },
 };

@@ -4,31 +4,65 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deep Hedging Lab</title>
+<meta property="og:title" content="Deep Hedging Lab">
+<meta property="og:description" content="When every trade costs money, how should you hedge an option? A neural no-trade band against the textbook rules, live in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="og.png">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="Neural deep hedging vs Black-Scholes delta vs Whalley-Wilmott under transaction costs, jumps and stochastic volatility, with a misspecification study. Runs live in the browser.">
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5fbf'/%3E%3Cpath d='M5 22 C11 22 12 10 16 10 S21 22 27 22' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
 </head>
 <body>
 <header class="top">
-  <div class="wrap">
-    <div class="eyebrow">Research note · interactive</div>
-    <h1>Deep Hedging Lab</h1>
-    <p class="lede">A neural hedger, the Black-Scholes delta hedge and the Whalley-Wilmott no-transaction band, compared under transaction costs, jumps and stochastic volatility. Then each one is hedged in the <em>wrong</em> world to see which breaks first.</p>
-    <div class="meta">
-      <span>Built on <a href="https://github.com/pfnet-research/pfhedge">pfhedge</a> (MIT)</span>
-      <span>All data simulated</span>
-      <span>Networks run in your browser</span>
+  <div class="wrap hero-grid">
+    <div class="hero-text">
+      <div class="eyebrow">Research note · interactive</div>
+      <h1>Deep Hedging Lab</h1>
+      <p class="lede">When every trade costs money, how should a dealer hedge an option? A neural network against the Black-Scholes delta hedge and the Whalley-Wilmott no-transaction band, under transaction costs, jumps and stochastic volatility. Then each one is put in the <em>wrong</em> world to see which breaks first.</p>
+      <dl class="stats" id="hero-stats" aria-live="polite"></dl>
+      <div class="hero-ctas">
+        <a class="btn primary" href="tour.html">New to this? Take the 2-minute tour <span aria-hidden="true">→</span></a>
+        <a class="btn" href="#play">Play the hedging game</a>
+      </div>
+      <div class="meta">
+        <span>Built on <a href="https://github.com/pfnet-research/pfhedge">pfhedge</a> (MIT)</span>
+        <span>All data simulated</span>
+        <span>Networks run in your browser</span>
+      </div>
     </div>
-    <nav class="toc"><a href="#lab">Interactive lab</a><a href="#findings">Findings</a><a href="#method">Method</a><a href="#limits">Limitations</a><a href="#related">Related work</a><a href="#refs">References</a><a href="#reproduce">Reproduce</a></nav>
+    <figure class="panel hero-live" id="hero-live" aria-label="Animation: one simulated path hedged three ways">
+      <div class="hero-head">
+        <span class="live-dot" aria-hidden="true"></span><span id="hero-title">loading…</span>
+        <button class="btn btn-sm" id="hero-next">Next path</button>
+      </div>
+      <div class="mini-lbl">Stock price</div>
+      <canvas id="hero-spot" role="img" aria-label="Stock price path being revealed day by day"></canvas>
+      <div class="mini-lbl">Shares held against one short call</div>
+      <canvas id="hero-pos" role="img" aria-label="Shares held by each hedger"></canvas>
+      <div class="legend" id="hero-legend"></div>
+      <div class="hero-readout" id="hero-readout"></div>
+    </figure>
+  </div>
+  <div class="wrap">
+    <nav class="toc"><a href="tour.html">Guided tour</a><a href="#lab">Interactive lab</a><a href="#play">Hedge it yourself</a><a href="#learned">What the network learned</a><a href="#findings">Findings</a><a href="#fig-frontier">Frontier</a><a href="#fig-grid">Sensitivity</a><a href="#fig-distill">Two-line rule</a><a href="#fig-horizons">Horizons</a><a href="#fig-real">Real data</a><a href="#hard">Harder questions</a><a href="#method">Method</a><a href="#limits">Limitations</a><a href="#refs">References</a><a href="#reproduce">Reproduce</a></nav>
   </div>
 </header>
 
 <main class="wrap">
   <section id="lab">
     <h2>Interactive lab</h2>
-    <p class="chart-sub" style="font-size:14px;max-width:720px">A dealer sells one 30-day at-the-money call on a stock at 100 and hedges by trading the stock daily. Pick a market, a volatility and a transaction cost. Your browser simulates the paths and runs all four hedgers on the same ones.</p>
+    <p class="section-lede">A dealer sells one 30-day at-the-money call on a stock at 100 and hedges by trading the stock daily. Pick a market, a volatility and a transaction cost. Your browser simulates the paths and runs every hedger on the same ones. The blue dashed line is a second network that also watches the path's realised volatility: set the vol input to "stuck at 20%" and move the vol slider to see why that matters. The dotted teal line is a <a href="#fig-distill">six-number formula distilled from the network</a>. Hover any chart for exact values.</p>
     <div class="lab">
       <div class="panel controls" aria-label="Simulation controls">
+        <div class="ctl">
+          <div class="lbl">Claim the dealer is short</div>
+          <div class="seg" id="product" role="group" aria-label="Claim">
+            <button data-v="call" aria-pressed="true">ATM call</button>
+            <button data-v="spread" aria-pressed="false">Call spread</button>
+          </div>
+          <small id="product-desc"></small>
+        </div>
         <div class="ctl">
           <div class="lbl">Market model</div>
           <div class="seg" id="model" role="group" aria-label="Market model">
@@ -56,7 +90,7 @@
             <option value="heston">Heston</option>
             <option value="mixture">Mixture of all three (robust)</option>
           </select>
-          <small>Pick a different model to test misspecification.</small>
+          <small id="trained-note">Pick a different model to test misspecification.</small>
         </div>
         <div class="ctl">
           <div class="lbl">Hedgers' vol input</div>
@@ -73,6 +107,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" id="resample">New random paths</button>
           <button class="btn" id="newpath">Show another path</button>
+          <button class="btn" id="copylink" title="Copy a link that reopens the lab with these settings">Copy link to this setup</button>
         </div>
         <div class="status" id="status" aria-live="polite">loading…</div>
       </div>
@@ -86,7 +121,7 @@
         <div class="panel">
           <p class="chart-title">P&amp;L distribution</p>
           <p class="chart-sub">Terminal P&amp;L of the hedged short call, before the premium is received.</p>
-          <canvas id="hist" role="img" aria-label="P&L histogram of the three hedgers"></canvas>
+          <canvas id="hist" role="img" aria-label="P&L histogram of the hedgers"></canvas>
           <div class="legend" id="hist-legend"></div>
         </div>
         <div class="charts2">
@@ -97,12 +132,92 @@
           </div>
           <div class="panel">
             <p class="chart-title">Position held on that path</p>
-            <p class="chart-sub">Shares held. Shaded areas: network band (teal), WW band (amber).</p>
+            <p class="chart-sub">Shares held. Shaded: neural band (teal) and Whalley-Wilmott band (orange).</p>
             <canvas id="pos" role="img" aria-label="Hedge positions on the sample path"></canvas>
             <div class="legend" id="pos-legend"></div>
           </div>
         </div>
       </div>
+    </div>
+  </section>
+
+
+  <section id="play">
+    <h2>Hedge it yourself</h2>
+    <p class="section-lede">You have just sold one 30-day at-the-money call for its Black-Scholes price. Each morning you see the stock and choose how many shares to hold until tomorrow, and every share you buy or sell costs you the transaction fee. Hedge too little and a big move hurts; hedge too eagerly and the fees eat you. At expiry your P&amp;L is set against the three hedgers on the very same path.</p>
+    <div class="panel play">
+      <div class="play-controls">
+        <label>Market
+          <select id="play-model">
+            <option value="surprise">Surprise me (hidden)</option>
+            <option value="gbm">GBM</option>
+            <option value="merton">Jumps</option>
+            <option value="heston">Heston</option>
+          </select>
+        </label>
+        <label>Cost per trade
+          <select id="play-cost">
+            <option value="5">5 bp</option>
+            <option value="10">10 bp</option>
+            <option value="20" selected>20 bp</option>
+            <option value="30">30 bp</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="play-hints"> Show delta and the network's band</label>
+        <button class="btn" id="play-new">New game</button>
+      </div>
+      <div class="play-grid">
+        <div class="play-charts">
+          <div class="play-top"><span id="play-day"></span><span id="play-market"></span></div>
+          <canvas id="play-spot" role="img" aria-label="The stock price so far"></canvas>
+          <canvas id="play-units" role="img" aria-label="Your position so far"></canvas>
+          <div class="legend" id="play-legend"></div>
+        </div>
+        <div class="play-side">
+          <label for="play-pos" class="pos-lbl">Shares to hold until tomorrow <output id="play-pos-out">0.50</output></label>
+          <input type="range" id="play-pos" min="0" max="1" step="0.01" value="0.5">
+          <div class="play-btns">
+            <button class="btn" id="play-hold">Hold</button>
+            <button class="btn" id="play-delta">Match delta</button>
+            <button class="btn primary" id="play-next">Next day →</button>
+          </div>
+          <small class="hint">Tip: Enter on the slider also moves to the next day.</small>
+          <div class="play-stats" id="play-stats"></div>
+          <small class="hint">P&amp;L so far counts the premium you received, your stock gains and fees, minus what the call is worth today.</small>
+        </div>
+      </div>
+      <div id="play-result" class="play-result" hidden>
+        <p id="play-verdict"></p>
+        <div class="scroll"><table id="play-table"></table></div>
+        <button class="btn primary" onclick="document.getElementById('play-new').click()">Play again</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="learned">
+    <h2>What the network learned</h2>
+    <p class="section-lede">The network never sees a formula. Below, its no-trade band is evaluated straight from the exported weights across moneyness (vertical) and time to expiry (horizontal), next to the Whalley-Wilmott band for the same inputs. Hover a cell for its value.</p>
+    <div class="panel heat">
+      <div class="heat-controls">
+        <div class="seg" id="hm-model" role="group" aria-label="Network">
+          <button data-v="gbm" aria-pressed="true">GBM</button>
+          <button data-v="merton" aria-pressed="false">Jumps</button>
+          <button data-v="heston" aria-pressed="false">Heston</button>
+        </div>
+        <label>Cost <output id="hm-cost-out">10 bp</output><input type="range" id="hm-cost" min="1" max="30" step="1" value="10"></label>
+        <label>Vol <output id="hm-vol-out">20%</output><input type="range" id="hm-vol" min="0.15" max="0.35" step="0.01" value="0.2"></label>
+      </div>
+      <div class="heat-grid">
+        <figure><figcaption class="hm-title">Neural band: width</figcaption><canvas id="hm-nn" role="img" aria-label="Heatmap of the network's band width"></canvas></figure>
+        <figure><figcaption class="hm-title">Whalley-Wilmott: width</figcaption><canvas id="hm-ww" role="img" aria-label="Heatmap of the Whalley-Wilmott band width"></canvas></figure>
+        <figure><figcaption class="hm-title">Neural band: centre minus delta</figcaption><canvas id="hm-off" role="img" aria-label="Heatmap of the network band centre relative to delta"></canvas></figure>
+      </div>
+      <div class="heat-scales">
+        <div><span class="hm-lbl">Band width, shares (both left panels)</span><div class="hm-scale" id="hm-scale-w"></div></div>
+        <div><span class="hm-lbl">Red: holds less than delta · blue: more</span><div class="hm-scale" id="hm-scale-o"></div></div>
+      </div>
+      <p class="hint" id="hm-summary"></p>
+      <div class="hm-tip" id="hm-tip" hidden></div>
     </div>
   </section>
 

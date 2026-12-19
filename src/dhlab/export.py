@@ -1,8 +1,10 @@
 """Export trained band networks as plain JSON weights for the browser.
 
-Format: {"model": ..., "layers": [{"W": [[out x in]], "b": [out]}, ...]}, ReLU
-between layers, identity at the end. The browser forward pass lives in
-site/js/engine.js; tests/test_export.py checks it against torch.
+Format: {tag: {"layers": [{"W": [[out x in]], "b": [out]}, ...], "use_rv": bool,
+"shift": bool, "product": "call" | "spread"}}, ReLU between layers, identity at the
+end. Tags follow dhlab.train.tag: "gbm", "rv-heston", "spread-merton", ...
+The browser forward pass lives in site/js/engine.js; tests/test_js_parity.py
+checks it against torch.
 """
 from __future__ import annotations
 
@@ -13,11 +15,20 @@ from pathlib import Path
 import torch
 
 from .hedgers import BandNet
-from .train import TRAIN_MODELS
-from .train import ROOT, model_path
+from .markets import MODELS
+from .train import MIXTURE, ROOT, TRAIN_MODELS, load_net, model_path, tag
 
 SITE = ROOT / "site"
 EXPORT_SEED = 0
+
+
+# (variant, product, models) exported to the site; seed 0 of each
+EXPORTS = [
+    ("base", "call", TRAIN_MODELS),
+    ("rv", "call", (*MODELS, MIXTURE)),
+    ("robust", "call", MODELS),
+    ("base", "spread", MODELS),
+]
 
 
 def net_to_dict(net: BandNet) -> dict:
@@ -29,7 +40,10 @@ def net_to_dict(net: BandNet) -> dict:
                 "b": [round(v, 7) for v in m.bias.detach().tolist()],
             }
             for m in layers
-        ]
+        ],
+        "use_rv": net.use_rv,
+        "shift": net.shift,
+        "product": net.product.name,
     }
 
 
@@ -37,14 +51,18 @@ def main() -> None:
     out = SITE / "data"
     out.mkdir(parents=True, exist_ok=True)
     nets = {}
-    for m in TRAIN_MODELS:
-        net = BandNet()
-        net.load_state_dict(torch.load(model_path(m, EXPORT_SEED), weights_only=True))
-        nets[m] = net_to_dict(net)
+    for variant, product, models in EXPORTS:
+        for m in models:
+            if model_path(m, EXPORT_SEED, variant, product).exists():
+                nets[tag(m, variant, product)] = net_to_dict(load_net(m, EXPORT_SEED, variant, product))
     (out / "networks.json").write_text(json.dumps(nets, separators=(",", ":")))
-    res = ROOT / "results" / "results.json"
-    if res.exists():
-        shutil.copy(res, out / "results.json")
+    for name in ["results.json", "extensions.json", "distilled.json", "realdata.json", "advanced.json"]:
+        res = ROOT / "results" / name
+        if res.exists():
+            shutil.copy(res, out / name)
+        elif name == "realdata.json":
+            # the real-data test needs a FRED API key; the site shows how to run it when absent
+            (out / name).write_text(json.dumps({"available": False}))
     print(f"exported {len(nets)} networks to {out}")
 
 

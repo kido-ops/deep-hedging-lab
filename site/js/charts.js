@@ -11,9 +11,13 @@ function niceTicks(lo, hi, count = 5) {
   return out;
 }
 
-// spec: { series:[{x,y,color,width,dash,step,fill}], bands:[{x,lo,hi,color}],
-//         errors:[{x,y,lo,hi,color}], xLabel, yLabel, xFmt, yFmt, xDomain, yDomain,
-//         height, zeroLine, vlines:[{x,color,label}] }
+// spec: { series:[{x,y,color,width,dash,step,fill,name}], bands:[{x,lo,hi,color,name}],
+//         errors:[{x,y,lo,hi,color,name}], points:[{x,y,color,r,name,tip,text,hollow}],
+//         xLabel, yLabel, xFmt, yFmt, xDomain, yDomain, height, zeroLine, vlines:[{x,color}],
+//         hover: "x" (default: crosshair snapped to x, every named layer listed)
+//              | "nearest" (closest point) | false,
+//         hoverX: x positions to snap to (for dodged errors), tipTitle(x), tipFmt(v) }
+// Only layers with a `name` appear in the tooltip.
 export function drawChart(canvas, spec) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth || canvas.parentElement.clientWidth;
@@ -21,12 +25,13 @@ export function drawChart(canvas, spec) {
   canvas.style.height = h + "px";
   canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
   const ctx = canvas.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
-  const narrow = w < 420;
-  const m = { l: narrow ? 44 : 54, r: 12, t: 12, b: spec.xLabel ? 42 : 26 };
+  const narrow = w < 420, fs = spec.fontSize || (narrow ? 10 : 11);
+  const m = { l: spec.marginLeft ?? (narrow ? 44 : 54), r: spec.marginRight ?? 12, t: 12, b: spec.xLabel ? 30 + fs : 15 + fs };
   const xs = [], ys = [];
   (spec.series || []).forEach((s) => { xs.push(...s.x); ys.push(...s.y.filter(Number.isFinite)); });
   (spec.bands || []).forEach((b) => { xs.push(...b.x); ys.push(...b.lo, ...b.hi); });
   (spec.errors || []).forEach((e) => { xs.push(...e.x); ys.push(...e.lo, ...e.hi); });
+  (spec.points || []).forEach((p) => { xs.push(p.x); ys.push(p.y); });
   let [x0, x1] = spec.xDomain || [Math.min(...xs), Math.max(...xs)];
   if (spec.xPad) { const px = (x1 - x0) * spec.xPad; x0 -= px; x1 += px; }
   let [y0, y1] = spec.yDomain || [Math.min(...ys), Math.max(...ys)];
@@ -35,7 +40,7 @@ export function drawChart(canvas, spec) {
   const X = (v) => m.l + ((v - x0) / (x1 - x0 || 1)) * (w - m.l - m.r);
   const Y = (v) => h - m.b - ((v - y0) / (y1 - y0 || 1)) * (h - m.t - m.b);
   const grid = css("--grid"), ink = css("--muted");
-  ctx.font = `${narrow ? 10 : 11}px ${css("--font-ui")}`; ctx.fillStyle = ink; ctx.strokeStyle = grid; ctx.lineWidth = 1;
+  ctx.font = `${fs}px ${css("--font-ui")}`; ctx.fillStyle = ink; ctx.strokeStyle = grid; ctx.lineWidth = 1;
   const xf = spec.xFmt || ((v) => v), yf = spec.yFmt || ((v) => v);
   ctx.textAlign = "right"; ctx.textBaseline = "middle";
   niceTicks(y0, y1, narrow ? 4 : 5).forEach((v) => {
@@ -44,7 +49,7 @@ export function drawChart(canvas, spec) {
   });
   ctx.textAlign = "center"; ctx.textBaseline = "top";
   (spec.xTicks || niceTicks(x0, x1, narrow ? 4 : 6)).forEach((v) => ctx.fillText(xf(v), X(v), h - m.b + 6));
-  if (spec.xLabel) ctx.fillText(spec.xLabel, (m.l + w - m.r) / 2, h - 16);
+  if (spec.xLabel) ctx.fillText(spec.xLabel, (m.l + w - m.r) / 2, h - fs - 5);
   if (spec.yLabel && !narrow) { ctx.save(); ctx.translate(11, (m.t + h - m.b) / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(spec.yLabel, 0, -4); ctx.restore(); }
   if (spec.zeroLine && y0 < 0 && y1 > 0) {
     ctx.strokeStyle = ink; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(m.l, Y(0)); ctx.lineTo(w - m.r, Y(0)); ctx.stroke(); ctx.setLineDash([]);
@@ -81,9 +86,148 @@ export function drawChart(canvas, spec) {
       ctx.beginPath(); ctx.arc(px, Y(e.y[i]), 3.5, 0, 7); ctx.fill();
     });
   });
+  (spec.points || []).forEach((p) => {
+    const r = p.r || 5;
+    ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), r + 2, 0, 7); ctx.fillStyle = css("--bg"); ctx.fill();
+    ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), r, 0, 7);
+    if (p.hollow) { ctx.strokeStyle = p.color; ctx.lineWidth = 2; ctx.stroke(); } else { ctx.fillStyle = p.color; ctx.fill(); }
+  });
   ctx.restore();
+  // free-form annotations drawn by the caller in data coordinates
+  if (spec.overlay) { ctx.save(); spec.overlay(ctx, { X, Y, m, w, h, fs, css }); ctx.restore(); }
+  // direct labels at the end of each series that has `label` (text in ink, a colour swatch carries identity)
+  if (spec.endLabels) {
+    ctx.font = `600 ${fs}px ${css("--font-ui")}`; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+    const labs = (spec.series || []).filter((s) => s.label).map((s) => {
+      let i = s.x.length - 1; while (i > 0 && !Number.isFinite(s.y[i])) i--;
+      return { s, x: X(s.x[i]), y: Y(s.y[i]) };
+    }).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labs.length; i++) labs[i].y = Math.max(labs[i].y, labs[i - 1].y + fs + 5);
+    const over = labs.length ? labs[labs.length - 1].y - (h - m.b) : 0;
+    if (over > 0) labs.forEach((l) => (l.y -= over));
+    labs.forEach((l) => {
+      ctx.strokeStyle = l.s.color; ctx.lineWidth = 3; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(l.x + 6, l.y); ctx.lineTo(l.x + 16, l.y); ctx.stroke();
+      ctx.fillStyle = css("--ink"); ctx.fillText(l.s.label, l.x + 21, l.y);
+    });
+    ctx.font = `${fs}px ${css("--font-ui")}`;
+  }
+  ctx.fillStyle = css("--ink"); ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  (spec.points || []).filter((p) => p.text).forEach((p) => {
+    const r = p.r || 5;
+    if (p.textPos === "below" || p.textPos === "above") {
+      // centred under/over the point, kept inside the plot
+      const tw = ctx.measureText(p.text).width, cx = Math.min(Math.max(X(p.x), m.l + tw / 2), w - m.r - tw / 2);
+      ctx.textAlign = "center";
+      ctx.fillText(p.text, cx, Y(p.y) + (p.textPos === "below" ? r + 9 : -r - 9));
+      ctx.textAlign = "left";
+      return;
+    }
+    const tx = X(p.x) + r + 6, right = p.textPos === "left" || tx + ctx.measureText(p.text).width > w - m.r;
+    ctx.textAlign = right ? "right" : "left";
+    ctx.fillText(p.text, right ? X(p.x) - r - 6 : tx, Y(p.y));
+  });
+  canvas._chart = { spec, X, Y, m, w, h, xf, yf };
+  if (spec.hover !== false) attachHover(canvas);
+}
+
+// ---------- hover layer: crosshair + tooltip (DOM overlay, no canvas redraw) ----------
+
+const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+const sw = (c, dash) => `<i class="ch-sw" style="${dash ? `background:repeating-linear-gradient(90deg,${c} 0 4px,transparent 4px 6px)` : `background:${c}`}"></i>`;
+
+function overlay(canvas) {
+  if (canvas._ov) return canvas._ov;
+  const host = canvas.parentElement;
+  if (getComputedStyle(host).position === "static") host.style.position = "relative";
+  const mk = (cls) => { const d = document.createElement("div"); d.className = cls; d.hidden = true; host.appendChild(d); return d; };
+  const ov = { line: mk("ch-line"), tip: mk("ch-tip"), dots: [] };
+  ov.tip.setAttribute("role", "status");
+  ov.hide = () => { ov.line.hidden = ov.tip.hidden = true; ov.dots.forEach((d) => (d.hidden = true)); };
+  ov.dot = (i, x, y, color) => {
+    if (!ov.dots[i]) ov.dots[i] = mk("ch-dot");
+    Object.assign(ov.dots[i].style, { left: x + "px", top: y + "px", background: color });
+    ov.dots[i].hidden = false;
+  };
+  canvas._ov = ov;
+  return ov;
+}
+
+function nearestIdx(xs, target) {
+  let best = 0;
+  for (let i = 1; i < xs.length; i++) if (Math.abs(xs[i] - target) < Math.abs(xs[best] - target)) best = i;
+  return best;
+}
+
+function attachHover(canvas) {
+  if (canvas._hoverBound) return;
+  canvas._hoverBound = true;
+  const move = (ev) => {
+    const c = canvas._chart; if (!c) return;
+    const ov = overlay(canvas), { spec, X, Y, m, w, h, xf } = c;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+    if (mx < m.l - 8 || mx > w - m.r + 8 || my < 0 || my > h) { ov.hide(); return; }
+    const off = { x: canvas.offsetLeft, y: canvas.offsetTop };
+    const tf = spec.tipFmt || ((v) => (Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(3)));
+    ov.dots.forEach((d) => (d.hidden = true));
+    let title, rows = [], ax;
+    if (spec.hover === "nearest") {
+      const pts = (spec.points || []).filter((p) => p.name);
+      if (!pts.length) return;
+      const d2 = (p) => (X(p.x) - mx) ** 2 + (Y(p.y) - my) ** 2;
+      const p = pts.reduce((a, b) => (d2(b) < d2(a) ? b : a));
+      if (d2(p) > 40 ** 2) { ov.hide(); return; }
+      ov.dot(0, off.x + X(p.x), off.y + Y(p.y), p.color);
+      title = `${sw(p.color, p.hollow)}${esc(p.name)}`;
+      rows = (p.tip || []).map(([k, v]) => `<span>${esc(k)}</span><b>${esc(v)}</b>`);
+      ax = X(p.x); ov.line.hidden = true;
+    } else {
+      const layers = [
+        ...(spec.bands || []).filter((b) => b.name).map((b) => ({ ...b, kind: "band" })),
+        ...(spec.series || []).filter((s) => s.name).map((s) => ({ ...s, kind: "line" })),
+        ...(spec.errors || []).filter((e) => e.name).map((e) => ({ ...e, kind: "err" })),
+      ];
+      if (!layers.length) { ov.hide(); return; }
+      const base = spec.hoverX || layers[0].x;
+      let k = 0;
+      for (let i = 1; i < base.length; i++) if (Math.abs(X(base[i]) - mx) < Math.abs(X(base[k]) - mx)) k = i;
+      const bx = base[k];
+      ax = X(bx);
+      Object.assign(ov.line.style, { left: off.x + ax + "px", top: off.y + m.t + "px", height: h - m.t - m.b + "px" });
+      ov.line.hidden = false;
+      title = esc(spec.tipTitle ? spec.tipTitle(bx) : `${spec.xLabel || "x"}: ${xf(bx)}`);
+      let di = 0;
+      const seen = new Set();
+      layers.forEach((L) => {
+        const i = L.x.length === base.length ? k : nearestIdx(L.x, bx);
+        const key = L.name + "|" + L.kind;
+        if (seen.has(key)) return; seen.add(key);
+        if (L.kind === "band") {
+          rows.push(`<span>${sw(L.swatch || L.color)}${esc(L.name)}</span><b>${tf(L.lo[i])} – ${tf(L.hi[i])}</b>`);
+        } else {
+          const y = L.y[i]; if (!Number.isFinite(y)) return;
+          const ci = L.kind === "err" ? ` <em>[${tf(L.lo[i])}, ${tf(L.hi[i])}]</em>` : "";
+          rows.push(`<span>${sw(L.color, L.dash && L.dash.length)}${esc(L.name)}</span><b>${tf(y)}${ci}</b>`);
+          ov.dot(di++, off.x + X(L.x[i]), off.y + Y(y), L.color);
+        }
+      });
+    }
+    ov.tip.innerHTML = `<div class="ch-tt">${title}</div>${rows.length ? `<div class="ch-rows">${rows.join("")}</div>` : ""}`;
+    ov.tip.hidden = false;
+    const tw = ov.tip.offsetWidth, th = ov.tip.offsetHeight;
+    let left = off.x + ax + 14;
+    if (left + tw > off.x + w) left = off.x + ax - tw - 14;
+    left = Math.max(off.x, left);
+    const top = Math.min(Math.max(off.y + my - th / 2, off.y), off.y + h - th);
+    Object.assign(ov.tip.style, { left: left + "px", top: top + "px" });
+  };
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerdown", move);
+  canvas.addEventListener("pointerleave", () => canvas._ov && canvas._ov.hide());
 }
 
 export function legend(el, items) {
-  el.innerHTML = items.map((i) => `<span class="key"><i style="background:${i.color}${i.dash ? ";opacity:.6" : ""}"></i>${i.label}</span>`).join("");
+  const sw = (i) => (i.dash ? `background:repeating-linear-gradient(90deg,${i.color} 0 5px,transparent 5px 8px)` : `background:${i.color}`);
+  el.innerHTML = items.map((i) => `<span class="key"><i style="${sw(i)}"></i>${i.label}</span>`).join("");
 }

@@ -1,0 +1,12 @@
+base call gbm 0 60d
+base call gbm 1 60d
+base call gbm 2 60d
+base call heston 0 60d
+base call heston 1 60d
+base call heston 2 60d
+base call gbm 0 30d2x
+base call gbm 1 30d2x
+base call gbm 2 30d2x
+base call heston 0 30d2x
+base call heston 1 30d2x
+base call heston 2 30d2x

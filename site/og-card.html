@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Deep Hedging Lab card</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="styles.css">
+<style>
+  /* 1200x630 social card, rendered by scripts/make_og.sh (headless Chrome) */
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: var(--bg); }
+  .card { box-sizing: border-box; width: 1200px; height: 630px; padding: 64px 72px; display: grid; grid-template-columns: 520px 1fr; gap: 48px; align-items: center; }
+  .card h1 { font: 600 64px/1.02 var(--font-serif); margin: 18px 0 22px; letter-spacing: -.02em; }
+  .card p { font-size: 24px; line-height: 1.45; color: var(--muted); margin: 0; }
+  .card .eyebrow { font-size: 15px; }
+  .card .k { display: flex; gap: 22px; margin-top: 34px; font-size: 18px; color: var(--muted); }
+  .card .k i { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; }
+  .plot { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 22px; }
+  .plot .lbl { font-size: 15px; color: var(--muted); margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div>
+    <div class="eyebrow">Research note · interactive</div>
+    <h1>Deep Hedging Lab</h1>
+    <p>When every trade costs money, how should you hedge an option? A neural network learns when <em>not</em> to trade.</p>
+    <div class="k"><span><i style="background:var(--delta)"></i>Daily delta</span><span><i style="background:var(--ww)"></i>Classic band</span><span><i style="background:var(--nn)"></i>Neural band</span></div>
+  </div>
+  <div class="plot">
+    <div class="lbl">Stock price</div><canvas id="s"></canvas>
+    <div class="lbl" style="margin-top:8px">Shares held, with each no-trade band</div><canvas id="p"></canvas>
+  </div>
+</div>
+<script type="module">
+import { simulate, runHedger, HEDGERS, nnBand, bsDelta, wwWidth, PRODUCTS, N_STEPS, DT, STRIKE } from "./js/engine.js";
+import { drawChart } from "./js/charts.js";
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const nets = await fetch("data/networks.json").then((r) => r.json());
+const vol = 0.2, cost = 0.002, net = nets.gbm;
+let seed = 7;
+for (; seed < 400; seed++) {
+  const s = simulate("gbm", vol, 1, seed); let c = 0;
+  for (let t = 1; t <= N_STEPS; t++) if ((s[t] - STRIKE) * (s[t - 1] - STRIKE) < 0) c++;
+  if (s[N_STEPS] > 102 && s[N_STEPS] < 107 && c >= 3 && Math.min(...s) < 98) break;
+}
+const spot = simulate("gbm", vol, 1, seed), x = [...Array(N_STEPS + 1).keys()], bx = x.slice(0, N_STEPS);
+const run = (p) => Array.from(runHedger(p, spot, 1, vol, cost).unit);
+const B = { wl: [], wh: [], nl: [], nh: [] };
+for (const t of bx) {
+  const lm = Math.log(spot[t] / STRIKE), tau = (N_STEPS - t) * DT, d = bsDelta(lm, tau, vol), w = wwWidth(lm, tau, vol, cost), [a, b] = nnBand(net, lm, tau, vol, cost);
+  B.wl.push(d - w); B.wh.push(d + w); B.nl.push(a); B.nh.push(b);
+}
+const C = { d: css("--delta"), w: css("--ww"), n: css("--nn"), ink: css("--ink") };
+drawChart(document.getElementById("s"), { series: [{ x, y: Array.from(spot), color: C.ink, width: 2.6 }], height: 130, hover: false, xTicks: [], yFmt: (v) => v.toFixed(0) });
+drawChart(document.getElementById("p"), {
+  bands: [{ x: bx, lo: B.wl, hi: B.wh, color: C.w + "33" }, { x: bx, lo: B.nl, hi: B.nh, color: C.n + "47" }],
+  series: [{ x, y: run(HEDGERS.delta()), color: C.d, width: 1.6, step: true }, { x, y: run(HEDGERS.ww()), color: C.w, width: 2.6, step: true }, { x, y: run(HEDGERS.nn(net)), color: C.n, width: 2.8, step: true }],
+  height: 230, hover: false, yDomain: [-0.02, 1.02], yFmt: (v) => v.toFixed(1), xLabel: "trading day",
+});
+document.body.dataset.ready = "1";
+</script>
+</body>
+</html>

@@ -81,3 +81,49 @@ console.log(JSON.stringify(out));""",
         assert js[name]["price"] == pytest.approx(py["price"], rel=0.02)
         assert js[name]["std"] == pytest.approx(py["std"], rel=0.04)
         assert js[name]["turnover"] == pytest.approx(py["turnover"], rel=0.02)
+
+
+@pytest.mark.parametrize("use_rv,shift,product", [(True, True, "call"), (False, True, "call"), (False, False, "spread")])
+def test_js_runs_extension_networks_path_by_path(use_rv, shift, product):
+    """Same spot paths in, same positions and P&L out, for the rv / shifted / spread networks."""
+    from dhlab.markets import PRODUCTS
+
+    torch.manual_seed(4)
+    net = BandNet(use_rv=use_rv, shift=shift, product=PRODUCTS[product])
+    with torch.no_grad():
+        for p in net.parameters():
+            p.add_(0.3 * torch.randn_like(p))
+    spot = Market("merton", 0.25).simulate(300, generator_seed=8).double()
+    cost, quote = 0.002, 0.2
+    with torch.no_grad():
+        u = rollout(net.double(), spot, quote, cost)
+        pl = hedge_pl(spot, u, cost, PRODUCTS[product])
+    js = run_node(
+        """const T = 31, n = P.spot.length, s = new Float64Array(n * T);
+P.spot.forEach((row, i) => row.forEach((v, t) => (s[i * T + t] = v)));
+const r = E.runHedger(E.HEDGERS.nn(P.net), s, n, P.quote, P.cost, E.PRODUCTS[P.net.product]);
+console.log(JSON.stringify({ pl: Array.from(r.pl), unit: Array.from(r.unit) }));""",
+        {"net": net_to_dict(net.float()), "spot": spot.tolist(), "quote": quote, "cost": cost},
+    )
+    assert torch.allclose(torch.tensor(js["unit"], dtype=torch.float64).view(300, 31), u, atol=5e-5)
+    assert torch.allclose(torch.tensor(js["pl"], dtype=torch.float64), pl, atol=5e-4)
+
+
+def test_js_distilled_rule_matches_python():
+    from dhlab.hedgers import DistilledBand
+
+    rule = {"up": [-1.236, 0.852, -0.564], "lo": [-1.482, 0.858, 0.582]}
+    spot = Market("gbm", 0.2).simulate(300, generator_seed=9).double()
+    cost = 0.002
+    with torch.no_grad():
+        u = rollout(DistilledBand(rule["up"], rule["lo"]), spot, 0.2, cost)
+        pl = hedge_pl(spot, u, cost)
+    js = run_node(
+        """const T = 31, n = P.spot.length, s = new Float64Array(n * T);
+P.spot.forEach((row, i) => row.forEach((v, t) => (s[i * T + t] = v)));
+const r = E.runHedger(E.HEDGERS.rule(P.rule), s, n, 0.2, P.cost);
+console.log(JSON.stringify({ pl: Array.from(r.pl), unit: Array.from(r.unit) }));""",
+        {"rule": rule, "spot": spot.tolist(), "cost": cost},
+    )
+    assert torch.allclose(torch.tensor(js["unit"], dtype=torch.float64).view(300, 31), u, atol=5e-5)
+    assert torch.allclose(torch.tensor(js["pl"], dtype=torch.float64), pl, atol=5e-4)

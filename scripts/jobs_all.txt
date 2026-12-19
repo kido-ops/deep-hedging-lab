@@ -1,0 +1,130 @@
+# Every network in the study: "<variant> <product> <model> <seed>" (see dhlab.train).
+# base band networks, one per market model plus the mixture
+base call gbm 0
+base call gbm 1
+base call gbm 2
+base call merton 0
+base call merton 1
+base call merton 2
+base call heston 0
+base call mixture 0
+base call heston 1
+base call mixture 1
+base call heston 2
+base call mixture 2
+rv call heston 0
+robust call heston 0
+rv call mixture 0
+base spread heston 0
+rv call heston 1
+robust call heston 1
+rv call mixture 1
+base spread heston 1
+rv call heston 2
+robust call heston 2
+rv call mixture 2
+base spread heston 2
+dh call gbm 0
+dh call merton 0
+dh call heston 0
+dh call gbm 1
+dh call merton 1
+dh call heston 1
+dh call gbm 2
+dh call merton 2
+dh call heston 2
+a0.5 call gbm 0
+a0.5 call merton 0
+a2 call gbm 0
+a2 call merton 0
+a5 call gbm 0
+a5 call merton 0
+cvar call gbm 0
+cvar call merton 0
+a0.5 call gbm 1
+a0.5 call merton 1
+a2 call gbm 1
+a2 call merton 1
+a5 call gbm 1
+a5 call merton 1
+cvar call gbm 1
+cvar call merton 1
+a0.5 call gbm 2
+a0.5 call merton 2
+a2 call gbm 2
+a2 call merton 2
+a5 call gbm 2
+a5 call merton 2
+cvar call gbm 2
+cvar call merton 2
+robust call gbm 0
+robust call gbm 1
+robust call gbm 2
+robust call merton 0
+robust call merton 1
+robust call merton 2
+rv call gbm 0
+rv call gbm 1
+rv call gbm 2
+rv call merton 0
+rv call merton 1
+rv call merton 2
+base spread gbm 0
+base spread gbm 1
+base spread gbm 2
+base spread merton 0
+base spread merton 1
+base spread merton 2
+# horizon study
+base call gbm 0 60d
+base call gbm 1 60d
+base call gbm 2 60d
+base call heston 0 60d
+base call heston 1 60d
+base call heston 2 60d
+base call gbm 0 30d2x
+base call gbm 1 30d2x
+base call gbm 2 30d2x
+base call heston 0 30d2x
+base call heston 1 30d2x
+base call heston 2 30d2x
+# advanced study networks: variant product model seed
+vs call heston 0
+adv call mixture 0
+vs call heston 1
+adv call mixture 1
+vs call heston 2
+adv call mixture 2
+base digital gbm 0
+base digital heston 0
+fx call gbm 0
+fx2 call gbm 0
+base digital gbm 1
+base digital heston 1
+fx call gbm 1
+fx2 call gbm 1
+base digital gbm 2
+base digital heston 2
+fx call gbm 2
+fx2 call gbm 2
+base call heston 3
+base call mixture 3
+base call gbm 3
+base call heston 4
+base call mixture 4
+base call gbm 4
+base call heston 5
+base call mixture 5
+base call gbm 5
+base call heston 6
+base call mixture 6
+base call gbm 6
+base call heston 7
+base call mixture 7
+base call gbm 7
+base call heston 8
+base call mixture 8
+base call gbm 8
+base call heston 9
+base call mixture 9
+base call gbm 9

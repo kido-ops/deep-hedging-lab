@@ -4,7 +4,7 @@ import pytest
 import torch
 from pfhedge.nn.functional import bs_european_price
 
-from dhlab.hedgers import BandNet, BSDelta, NoHedge, WhalleyWilmott, rollout
+from dhlab.hedgers import BandNet, BSDelta, Leland, NoHedge, WhalleyWilmott, rollout
 from dhlab.markets import MATURITY, MODELS, N_STEPS, S0, STRIKE, Market, payoff
 from dhlab.metrics import bootstrap, cost_paid, cvar, entropic, hedge_pl, summarize, turnover
 from dhlab.train import train
@@ -128,3 +128,233 @@ def test_mixture_training_runs_and_is_reproducible():
     a, _ = train("mixture", seed=1, steps=4, paths_per_condition=128, conditions_per_step=3, log_every=0)
     b, _ = train("mixture", seed=1, steps=4, paths_per_condition=128, conditions_per_step=3, log_every=0)
     assert all(torch.equal(p, q) for p, q in zip(a.parameters(), b.parameters()))
+
+
+# ---- extensions: products, realised vol, network variants ----
+
+def test_spread_payoff_and_greeks():
+    from dhlab.hedgers import product_delta
+    from dhlab.markets import SPREAD
+    spot = torch.tensor([[100.0, 90.0], [100.0, 102.0], [100.0, 120.0]])
+    assert torch.allclose(payoff(spot, SPREAD), torch.tensor([0.0, 2.0, 5.0]))
+    lm, tau, vol = torch.tensor([0.0]), torch.tensor([0.05]), torch.tensor([0.2])
+    from pfhedge.nn.functional import bs_european_delta
+    expected = bs_european_delta(lm, tau, vol) - bs_european_delta(lm + math.log(100 / 105), tau, vol)
+    assert torch.allclose(product_delta(SPREAD, lm, tau, vol), expected)
+
+
+def test_delta_hedge_replicates_spread_price():
+    from dhlab.markets import SPREAD
+    spot = Market("gbm", 0.2).simulate(50_000, generator_seed=6)
+    x = hedge_pl(spot, rollout(BSDelta(product=SPREAD), spot, 0.2, 0.0), 0.0, SPREAD)
+    lm, tau, vol = torch.tensor(0.0), torch.tensor(MATURITY), torch.tensor(0.2)
+    price = (bs_european_price(lm, tau, vol, strike=100.0) - bs_european_price(lm + math.log(100 / 105), tau, vol, strike=105.0)).item()
+    assert -x.mean().item() == pytest.approx(price, abs=0.02)
+    assert torch.allclose(rollout(WhalleyWilmott(product=SPREAD), spot[:200], 0.2, 0.0), rollout(BSDelta(product=SPREAD), spot[:200], 0.2, 0.0))
+
+
+def test_rv_network_is_non_anticipative():
+    torch.manual_seed(0)
+    net = BandNet(use_rv=True, shift=True)
+    with torch.no_grad():
+        for p in net.parameters():
+            p.add_(0.3 * torch.randn_like(p))
+    spot = Market("heston", 0.2).simulate(64, generator_seed=2)
+    bumped = spot.clone()
+    bumped[:, 16:] *= 1.3  # change the future only
+    a, b = rollout(net, spot, 0.2, 0.001), rollout(net, bumped, 0.2, 0.001)
+    assert torch.equal(a[:, :16], b[:, :16])
+    assert not torch.equal(a[:, 16:], b[:, 16:])
+
+
+def test_shifted_band_stays_ordered_and_moves_with_rv():
+    torch.manual_seed(3)
+    net = BandNet(use_rv=True, shift=True)
+    with torch.no_grad():
+        for p in net.parameters():
+            p.add_(0.5 * torch.randn_like(p))
+    lm = torch.zeros(5); tau = torch.full((5,), 0.06); vol = torch.full((5,), 0.2); cost = torch.full((5,), 0.001)
+    rv = torch.tensor([0.1, 0.15, 0.2, 0.3, 0.4])
+    lo, hi = net.band(lm, tau, vol, cost, rv)
+    assert torch.all(lo < hi)
+    assert (lo.max() - lo.min()) > 1e-4  # realised vol is actually an input
+
+
+def test_variants_tags_and_noisy_quote():
+    from dhlab.train import QUOTE_CLIP, make_net, noisy_quote, tag
+    assert tag("heston") == "heston" and tag("heston", "rv") == "rv-heston" and tag("gbm", product="spread") == "spread-gbm"
+    assert make_net("rv").use_rv and make_net("robust").shift and not make_net("robust").use_rv
+    q = noisy_quote(0.2, 10_000, torch.Generator().manual_seed(0))
+    assert q.min() >= QUOTE_CLIP[0] and q.max() <= QUOTE_CLIP[1]
+    assert (q / 0.2).log().std().item() == pytest.approx(0.25, rel=0.05)
+
+
+@pytest.mark.parametrize("variant,product", [("rv", "call"), ("base", "spread")])
+def test_extension_training_is_reproducible(variant, product):
+    a, ha = train("heston", seed=2, steps=3, paths_per_condition=128, conditions_per_step=2, log_every=0, variant=variant, product=product)
+    b, _ = train("heston", seed=2, steps=3, paths_per_condition=128, conditions_per_step=2, log_every=0, variant=variant, product=product)
+    assert all(torch.equal(p, q) for p, q in zip(a.parameters(), b.parameters()))
+    assert all(math.isfinite(h) for h in ha)
+
+
+# ---- methodology v2: seed means, Holm, decomposition, ablations, distillation ----
+
+def test_decomposition_adds_up_to_the_price():
+    from dhlab.metrics import decompose
+    spot = Market("merton", 0.2).simulate(20_000, generator_seed=12)
+    u = rollout(WhalleyWilmott(), spot, 0.2, 0.002)
+    x = hedge_pl(spot, u, 0.002)
+    d = decompose(x, cost_paid(spot, u, 0.002))
+    assert sum(d.values()) == pytest.approx(entropic(x).item(), abs=1e-4)
+    assert d["cost"] > 0 and d["variance"] > 0
+
+
+def test_hedging_error_plus_costs_is_pl():
+    from dhlab.metrics import hedging_error
+    spot = Market("heston", 0.2).simulate(500, generator_seed=13)
+    u = rollout(WhalleyWilmott(), spot, 0.2, 0.002)
+    assert torch.allclose(hedging_error(spot, u) - cost_paid(spot, u, 0.002), hedge_pl(spot, u, 0.002), atol=1e-4)
+
+
+def test_boot_seed_mean_and_holm():
+    from dhlab.metrics import Boot, holm
+    torch.manual_seed(1)
+    base = torch.randn(5000) - 3
+    pls = {"a0": base - 0.2, "a1": base - 0.4, "b": base}
+    b = Boot(pls, stats=("mean",), n_boot=300, seed=0)
+    t = b.diff(["a0", "a1"], "b", "mean")
+    assert t["d"][0] == pytest.approx(-0.3, abs=1e-5) and t["d"][1] <= t["d"][0] <= t["d"][2]
+    tests = [{"d": [1, 0, 2], "p": 0.01}, {"d": [-1, -2, 0], "p": 0.02}, {"d": [1, -1, 2], "p": 0.04}]
+    holm(tests)
+    assert [t["p_holm"] for t in tests] == pytest.approx([0.03, 0.04, 0.04])
+    assert [t["sig"] for t in tests] == [1, -1, 1]
+
+
+def test_realised_vol_classical_hedgers():
+    spot = Market("gbm", 0.3).simulate(200, generator_seed=14)
+    # with a quote equal to the realised vol path's start the first trade is identical
+    a = rollout(WhalleyWilmott(use_rv=True), spot, 0.2, 0.001)
+    b = rollout(WhalleyWilmott(), spot, 0.2, 0.001)
+    assert torch.allclose(a[:, 0], b[:, 0]) and not torch.allclose(a, b)
+    assert torch.allclose(rollout(BSDelta(use_rv=True), spot, 0.2, 0.0)[:, 0], rollout(BSDelta(), spot, 0.2, 0.0)[:, 0])
+
+
+def test_deep_hedger_and_objectives():
+    from dhlab.hedgers import DeepHedgeNet
+    from dhlab.train import make_net, objective
+    net = make_net("dh")
+    assert isinstance(net, DeepHedgeNet)
+    spot = Market("gbm", 0.2).simulate(64, generator_seed=15)
+    u = rollout(net, spot, 0.2, 0.001)
+    assert u.shape == spot.shape and torch.isfinite(u).all()
+    x = torch.linspace(-5, 1, 1000)
+    assert objective("a5", x) > objective("base", x) > objective("a0.5", x)
+    assert objective("cvar", x).item() == pytest.approx(cvar(x).item())
+
+
+def test_distilled_band_is_delta_without_costs_and_ordered_with_costs():
+    from dhlab.hedgers import DistilledBand
+    rule = DistilledBand([-1.2, 0.85, -0.5], [-1.5, 0.85, 0.6])
+    spot = Market("gbm", 0.2).simulate(100, generator_seed=16)
+    assert torch.allclose(rollout(rule, spot, 0.2, 0.0), rollout(BSDelta(), spot, 0.2, 0.0))
+    lm = torch.linspace(-0.1, 0.1, 9); tau = torch.full_like(lm, 0.06); vol = torch.full_like(lm, 0.2); c = torch.full_like(lm, 0.002)
+    lo, hi = rule.band(lm, tau, vol, c)
+    assert torch.all(lo < hi)
+
+
+def test_realdata_windows_from_mocked_fred(monkeypatch):
+    """The real-data test builds rescaled 30-day windows and day-0 quotes (no network access)."""
+    import datetime
+    import math
+
+    from dhlab import realdata
+
+    days = [(datetime.date(2020, 1, 1) + datetime.timedelta(days=i)).isoformat() for i in range(120)]
+    px = {d: 3000 * math.exp(0.01 * math.sin(i)) for i, d in enumerate(days)}
+    vx = {d: 20.0 for d in days}
+    monkeypatch.setenv("FRED_API_KEY", "test")
+    monkeypatch.setattr(realdata, "fred", lambda series, key, start: px if series == "SP500" else vx)
+    spot, quotes, meta = realdata.windows("2020-01-01")
+    assert spot.shape == (120 - realdata.HIST_DAYS - 30, 31)
+    assert torch.allclose(spot[:, 0], torch.full((spot.size(0),), 100.0))
+    assert torch.allclose(quotes["vix"], torch.full_like(quotes["vix"], 0.2))
+    assert meta["n_windows"] == spot.size(0)
+
+
+def test_kmk_band_reduces_to_ww_without_vol_of_vol():
+    from dhlab.hedgers import KMKBand
+    from dhlab.markets import HESTON_KAPPA
+
+    spot, var = Market("gbm", 0.2).simulate_with_var(500, generator_seed=21)
+    a = rollout(KMKBand(0.04, HESTON_KAPPA, 0.0, 0.0), spot, 0.2, 0.002, var=var)
+    assert torch.allclose(a, rollout(WhalleyWilmott(), spot, 0.2, 0.002), atol=1e-3)
+
+
+def test_horizon_rollout_shapes():
+    m = Market("heston", 0.2, 60, 1 / 500)
+    spot, var = m.simulate_with_var(50, generator_seed=22)
+    assert spot.shape == (50, 61) and var.shape == (50, 61)
+    assert rollout(Leland(dt=1 / 500), spot, 0.2, 0.001, dt=1 / 500).shape == (50, 61)
+
+
+# ---------- advanced study ----------
+def test_rbergomi_log_variance_matches_theory():
+    from dhlab.markets import RB_ETA, RB_H, rbergomi
+    torch.manual_seed(0)
+    spot, var = rbergomi(20000, 30, 1 / 250, 0.04)
+    t = torch.arange(31) / 250
+    ratio = (var / 0.04).log().var(0)[1:] / (RB_ETA**2 * t[1:] ** (2 * RB_H))
+    assert ((ratio - 1).abs() < 0.05).all()
+    assert abs(var.mean().item() - 0.04) < 0.002
+    assert abs(spot[:, -1].mean().item() - 100) < 0.2
+
+
+def test_optimal_band_collapses_to_delta_and_matches_monte_carlo():
+    from pfhedge.nn.functional import bs_european_delta
+    from dhlab.optimal import OptimalBand, solve
+    sol = solve(0.0)
+    i = len(sol.x) // 2
+    d = bs_european_delta(torch.tensor(0.0), torch.tensor(15 / 250), torch.tensor(0.2)).item()
+    assert abs(sol.lower[15, i] - d) < 0.01 and abs(sol.upper[15, i] - d) < 0.01
+    sol = solve(0.002)
+    spot = Market("gbm", 0.2).simulate(40000, generator_seed=9)
+    mc = entropic(hedge_pl(spot, rollout(OptimalBand(sol), spot, 0.2, 0.002), 0.002)).item()
+    ww = entropic(hedge_pl(spot, rollout(WhalleyWilmott(), spot, 0.2, 0.002), 0.002)).item()
+    assert abs(mc - sol.price) < 0.03
+    assert sol.lower[15, i] < d < sol.upper[15, i]
+    assert mc < ww
+
+
+def test_general_pl_reduces_to_pfhedge_pl():
+    from dhlab.metrics import general_pl
+    spot = Market("gbm").simulate(500, generator_seed=1)
+    u = rollout(WhalleyWilmott(), spot, 0.2, 0.002)
+    assert torch.allclose(general_pl(spot, u, 0.002), hedge_pl(spot, u, 0.002), atol=1e-4)
+
+
+def test_double_band_with_inner_one_is_scaled_ww():
+    from dhlab.hedgers import DoubleBand
+    spot = Market("gbm").simulate(500, generator_seed=2)
+    a = rollout(DoubleBand(1.5, 1.0), spot, 0.2, 0.002)
+    b = rollout(WhalleyWilmott(scale=1.5), spot, 0.2, 0.002)
+    assert torch.allclose(a, b, atol=1e-6)
+
+
+def test_two_band_net_hard_rule_holds_inside_and_jumps_to_inner():
+    from dhlab.hedgers import TwoBandNet
+    net = TwoBandNet().eval()
+    lm, tau = torch.zeros(3), torch.full((3,), 0.06)
+    vol, cost = torch.full((3,), 0.2), torch.full((3,), 0.001)
+    from dhlab.hedgers import product_delta
+    d = product_delta(net.product, lm, tau, vol)[0].item()
+    out = net.step(lm, tau, vol, cost, torch.tensor([d, -5.0, 5.0]))
+    assert abs(out[0].item() - d) < 1e-6  # inside: hold
+    assert d - 1 < out[1].item() <= d and d <= out[2].item() < d + 1  # outside: back to the inner band
+
+
+def test_variance_swap_is_a_martingale_and_starts_at_theta_t():
+    from dhlab.markets import var_swap_value
+    spot, var = Market("heston", 0.2).simulate_with_var(40000, generator_seed=3)
+    p = var_swap_value(var, 1 / 250)
+    assert abs(p[0, 0].item() - 0.04 * 30 / 250) < 1e-6
+    assert abs(p[:, -1].mean().item() - p[0, 0].item()) < 0.03 * p[0, 0].item()

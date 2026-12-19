@@ -2,86 +2,35 @@
 
 **Does a neural hedger beat Black-Scholes delta and Whalley-Wilmott, and what happens when it is trained on the wrong model?**
 
-A systematic study of hedging a short European call under proportional transaction costs, Merton jumps and Heston
-stochastic volatility, with a misspecification test (train under one model, hedge under another; wrong vol level),
-paired bootstrap confidence intervals and three training seeds per network. The trained networks are exported as plain
-JSON weights to a static site where you can re-run the experiment live in your browser.
+A systematic study of hedging a short European call (and a call spread) under proportional transaction costs, Merton jumps
+and Heston stochastic volatility. It asks four questions a quant would ask of any neural hedger:
+
+- **Is it better than a well-tuned classical rule?** Against BS delta, Leland, Whalley-Wilmott, a WW band with a tuned width and,
+  under Heston, the Kallsen–Muhle-Karbe band that sees the variance; with a cost–risk frontier, an exact decomposition of where
+  the saving comes from, a (cost × vol) sensitivity grid, and longer / more frequently rebalanced contracts.
+- **Is it the architecture or just the network?** The no-transaction band network against a plain deep hedger with the same budget.
+- **Can it be written down?** A six-number closed-form band distilled from the network (one per market, and one shared by all
+  three), and how much of the edge it keeps.
+- **Does it survive the wrong world?** Train under one model, hedge under another; a wrong vol quote; realised vol as an input, with a
+  classical hedger given the same information so that information and learning can be told apart; and, optionally, real S&P 500 paths.
+
+Every network result is a mean over three training seeds, with paired bootstrap CIs and Holm-corrected tests. The trained
+networks are exported as plain JSON weights to a static site where you can re-run the experiment live in your browser, play
+the hedger yourself, or take a two-minute guided tour written for readers with no finance background (`site/tour.html`).
 
 Built on **[pfhedge](https://github.com/pfnet-research/pfhedge)** (Preferred Networks, MIT), used as a dependency:
 its GBM, Merton and Heston (Andersen QE) generators, Black-Scholes greeks, Whalley-Wilmott band width, P&L function,
 risk measures and MLP module. This repo adds the study layer: cost/vol-conditioned band networks, the experiment grid,
 misspecification tests, statistics, the export path and the website. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-All data is simulated, with no market data.
+The study runs on simulated data. The optional real-data test (`dhlab.realdata`) fetches S&P 500 and VIX closes from the FRED
+API at run time, keeps them in memory, and writes only aggregate hedging statistics: the index series is not redistributed.
 
 ## Results
 
-Short version: 100,000 evaluation paths per scenario, paired 95% bootstrap CIs, 3 training seeds per model (2 for the mixture
-network) that agree on every cell. The metric is the **entropic indifference price** (risk aversion 1) of the hedged short
-call. Lower is better; the Black-Scholes price is 2.763.
-
-1. **In its own world, the network beats every baseline**: BS delta, Leland, Whalley-Wilmott *and* a WW band with a tuned
-   width. It wins in all 12 (model, cost > 0) cells, with CIs that exclude zero. At 10 bp it saves 1.4% of the price vs WW under GBM and
-   3.2% under Heston. Under jumps the saving on price is 41%, but that is driven by crash paths; on CVaR 95 it is 0.43 (7%).
-2. **Under GBM most of the edge is calibration; under stochastic vol and jumps the learned shape matters.** Tuning one
-   width multiplier for WW (k = 0.5 at 10 bp) recovers 81% of the network's advantage under GBM, but only 21% under Heston and
-   8% under jumps. Leland's adjusted vol roughly ties WW at 10 bp and falls behind at higher costs.
-3. **Trained on GBM, it carries over to Heston but not to jumps**: it still beats WW on Heston paths (+0.044 [0.036, 0.052]),
-   but on jump paths the edge is not significant (+0.055 [−0.033, 0.145]). Trained on Heston, it beats WW on jumps (+0.356) and
-   loses only 0.007 on GBM.
-4. **Trained on jumps, it breaks in calm markets**: on GBM paths it is worse than WW by 0.234 [0.227, 0.241]. In the money it
-   accepts holding up to ~0.2 shares *less* than delta. That is cheap insurance against downward jumps, and pure tracking error without them.
-5. **Training on a mixture of the three worlds gives the best worst-case regret** (0.172 vs 0.279–0.978 for the specialists),
-   but costs 0.06 against textbook WW in a pure GBM world. It is also the most robust when vol is underestimated.
-6. **A wrong vol level hurts everyone.** When vol is underestimated (true 25–35%, hedgers assume 20%), the networks beat WW,
-   Leland and the tuned band by a widening margin. When it is overestimated under GBM (true 15%), the tuned WW band edges out
-   the network (2.311 vs 2.326).
-
-Full tables (generated by `scripts/results_table.py` from `results/results.json`):
-
-#### In-model: indifference price (lower is better), vol 20%
-
-| Model | Cost (bp) | BS delta | Leland | WW | WW tuned (k) | Neural band | NN mixture | NN seeds | NN saved vs WW | NN saved vs tuned WW |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| GBM | 0 | 2.866 | 2.866 | 2.866 | 2.866 (1.0) | **2.864** | 2.973 | 2.864 / 2.864 / 2.864 | +0.002 [+0.001, +0.003] | +0.002 [+0.001, +0.003] |
-| GBM | 5 | 2.982 | 2.977 | 2.995 | 2.965 (0.35) | **2.960** | 3.067 | 2.960 / 2.960 / 2.960 | +0.035 [+0.033, +0.037] | +0.004 [+0.003, +0.005] |
-| GBM | 10 | 3.099 | 3.087 | 3.085 | 3.051 (0.5) | **3.043** | 3.143 | 3.043 / 3.044 / 3.044 | +0.042 [+0.039, +0.045] | +0.007 [+0.006, +0.009] |
-| GBM | 20 | 3.337 | 3.300 | 3.241 | 3.205 (0.6) | **3.189** | 3.282 | 3.189 / 3.191 / 3.191 | +0.052 [+0.049, +0.056] | +0.015 [+0.014, +0.017] |
-| GBM | 30 | 3.579 | 3.507 | 3.385 | 3.346 (0.6) | **3.322** | 3.413 | 3.322 / 3.326 / 3.325 | +0.063 [+0.059, +0.068] | +0.024 [+0.022, +0.027] |
-| Merton | 0 | 7.051 | 7.051 | 7.051 | 7.051 (1.0) | **3.671** | 3.931 | 3.671 / 3.676 / 3.659 | +3.381 [+0.819, +4.403] | +3.381 [+0.819, +4.403] |
-| Merton | 5 | 7.142 | 7.092 | 6.435 | 6.073 (2.0) | **3.731** | 3.970 | 3.731 / 3.732 / 3.720 | +2.704 [+0.815, +3.654] | +2.342 [+0.916, +3.209] |
-| Merton | 10 | 7.232 | 7.129 | 6.374 | 6.158 (1.5) | **3.791** | 4.030 | 3.791 / 3.791 / 3.780 | +2.583 [+0.857, +3.515] | +2.367 [+0.913, +3.244] |
-| Merton | 20 | 7.415 | 7.194 | 6.352 | 6.241 (1.25) | **3.911** | 4.147 | 3.911 / 3.907 / 3.895 | +2.441 [+0.903, +3.335] | +2.329 [+0.953, +3.184] |
-| Merton | 30 | 7.598 | 7.248 | 6.392 | 6.392 (1.0) | **4.032** | 4.263 | 4.032 / 4.023 / 4.008 | +2.360 [+0.958, +3.227] | +2.360 [+0.958, +3.227] |
-| Heston | 0 | 3.004 | 3.004 | 3.004 | 3.004 (1.0) | **2.957** | 3.006 | 2.957 / 2.958 / 2.957 | +0.047 [+0.041, +0.053] | +0.047 [+0.041, +0.053] |
-| Heston | 5 | 3.131 | 3.119 | 3.127 | 3.107 (0.5) | **3.041** | 3.088 | 3.041 / 3.042 / 3.041 | +0.086 [+0.077, +0.095] | +0.066 [+0.059, +0.073] |
-| Heston | 10 | 3.259 | 3.231 | 3.219 | 3.198 (0.5) | **3.117** | 3.162 | 3.117 / 3.118 / 3.117 | +0.102 [+0.090, +0.113] | +0.081 [+0.073, +0.089] |
-| Heston | 20 | 3.521 | 3.450 | 3.377 | 3.365 (0.75) | **3.257** | 3.299 | 3.257 / 3.258 / 3.257 | +0.120 [+0.106, +0.135] | +0.107 [+0.094, +0.121] |
-| Heston | 30 | 3.791 | 3.663 | 3.523 | 3.517 (0.9) | **3.387** | 3.428 | 3.387 / 3.389 / 3.387 | +0.136 [+0.119, +0.154] | +0.131 [+0.114, +0.148] |
-
-#### Cross-model misspecification (10 bp): price saved vs WW (seeds agreeing), worst-case regret
-
-| trained \ tested | GBM | Heston | Merton | Worst regret vs specialist |
-|---|---:|---:|---:|---:|
-| GBM | +0.045 [+0.042, +0.048] (3/3) | +0.044 [+0.036, +0.052] (3/3) | +0.055 [-0.033, +0.145] (3/3) | 0.978 |
-| Heston | -0.007 [-0.010, -0.003] (3/3) | +0.098 [+0.087, +0.110] (3/3) | +0.356 [+0.298, +0.418] (3/3) | 0.677 |
-| Merton | -0.234 [-0.241, -0.227] (3/3) | -0.038 [-0.052, -0.023] (3/3) | +1.033 [+0.810, +1.226] (3/3) | 0.279 |
-| Mixture | -0.059 [-0.064, -0.055] (2/2) | +0.055 [+0.043, +0.069] (2/2) | +0.861 [+0.696, +1.004] (2/2) | 0.172 |
-
-#### Wrong vol level (hedgers assume 20%, 10 bp)
-
-| Model | True vol | Leland | WW | WW tuned | Neural band | NN mixture | NN told true vol | NN saved vs WW |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| GBM | 15% | 2.346 | 2.353 | 2.311 | 2.326 | 2.439 | 2.295 | +0.027 [+0.025, +0.028] |
-| GBM | 20% | 3.082 | 3.082 | 3.047 | 3.040 | 3.143 | 3.040 | +0.042 [+0.039, +0.045] |
-| GBM | 25% | 3.947 | 3.964 | 3.929 | 3.861 | 3.892 | 3.806 | +0.104 [+0.095, +0.116] |
-| GBM | 30% | 5.022 | 5.052 | 5.017 | 4.851 | 4.729 | 4.571 | +0.202 [+0.187, +0.217] |
-| GBM | 35% | 6.436 | 6.508 | 6.449 | 6.135 | 5.730 | 5.353 | +0.373 [+0.315, +0.430] |
-| Heston | 15% | 2.412 | 2.385 | 2.370 | 2.351 | 2.400 | 2.321 | +0.034 [+0.030, +0.038] |
-| Heston | 20% | 3.247 | 3.214 | 3.205 | 3.118 | 3.162 | 3.118 | +0.096 [+0.087, +0.106] |
-| Heston | 25% | 4.219 | 4.239 | 4.200 | 3.957 | 3.962 | 3.898 | +0.283 [+0.233, +0.359] |
-| Heston | 30% | 5.414 | 5.454 | 5.415 | 4.939 | 4.882 | 4.681 | +0.515 [+0.468, +0.575] |
-| Heston | 35% | 7.014 | 7.124 | 7.003 | 6.192 | 6.027 | 5.462 | +0.932 [+0.763, +1.120] |
+<!-- results:start -->
+(filled in from `results/results.md` after the study runs)
+<!-- results:end -->
 
 ## Setup
 
@@ -93,7 +42,8 @@ Full tables (generated by `scripts/results_table.py` from `results/results.json`
 | Other metrics | mean, std, CVaR 95 (expected shortfall over the worst 5%), turnover (shares traded), cost paid |
 | GBM | σ = vol |
 | Merton | 8 jumps/yr, log-jump N(−2%, 4%²), compensated; diffusive σ set so total variance = vol² |
-| Heston | v₀ = θ = vol², κ = 1.5, ξ = 0.5, ρ = −0.7 (Andersen QE scheme) |
+| Heston | v₀ = θ = vol², κ = 5.07, ξ = 0.48, ρ = −0.767: S&P 500 estimates of Aït-Sahalia & Kimmel (2007), physical measure (Andersen QE scheme) |
+| Call spread | short the 100 call, long the 105 call: capped payoff, gamma changes sign near 103 |
 | Information | Hedgers observe spot, time to maturity, a quoted vol and the cost rate. Nobody sees the Heston variance or jump times |
 
 **Hedgers**
@@ -103,30 +53,78 @@ Full tables (generated by `scripts/results_table.py` from `results/results.json`
 - **Whalley-Wilmott**: keep δ inside N(d₁) ± (3cΓ²S / 2a)^{1/3}, the asymptotic optimum for small costs under exponential utility.
 - **WW, tuned width**: the same band times a factor k ∈ [0.25, 3] picked on 30,000 separate tuning paths of the model the hedger
   believes in. It answers the question Ruf & Wang (2022) raise for neural hedging: would a better-calibrated simple rule do just as well?
+- **+RV variants** (information study): BS delta and WW recomputed every day at the path's EWMA realised vol (λ = 0.9) instead of the quote.
 - **Neural band**: the *no-transaction band network* of Imaki et al. (2021). A 3×32 ReLU MLP maps
   (log-moneyness / (σ√τ), √(τ/T), σ/0.2 − 1, √(c/30 bp)) to two softplus distances below and above the BS delta. The
   position is clamped into that band, so the network learns *where not to trade*. One network per market model is
   conditioned on cost and vol, so a single set of weights covers the whole slider range on the site.
 - **Neural band, mixture-trained**: the same architecture trained on paths drawn at random from all three models (domain
   randomisation): a cheap robustness baseline next to robust deep hedging (Lütkebohmert et al. 2022) and adversarial training (He et al. 2025).
+- **Deep hedger (ablation)**: the plain architecture of Buehler et al. (2019). The same MLP outputs the position directly from the same
+  features plus the previous position; same training budget.
+- **Robust / +RV networks**: trained with a noisy vol quote (lognormal, sd 25%) and a third output that shifts the band centre; the +RV
+  network also sees log(realised vol / quote).
+- **Objective variants**: band networks trained for entropic risk with a = 0.5, 2, 5 and for CVaR 95, each scored under every criterion.
+- **Kallsen–Muhle-Karbe band** (Heston only, sees the current variance v): the option is valued with Black-Scholes at the expected
+  average variance v̄ over its remaining life; the centre is the minimum-variance hedge φ = ∂C/∂S + ρξ·(∂C/∂v)/S and the half-width
+  is (3c·S·r/(2a))^{1/3}, where r = d⟨φ⟩/d⟨S⟩ is the ratio of the quadratic variations of the hedge and of the stock
+  (Kallsen & Muhle-Karbe 2015; derivatives by finite differences). With ξ = 0 it is exactly WW (tested).
+- **Two-line rule**: upper = Δ + e^{u₀} W^{u₁} e^{u₂ z}, lower = Δ − e^{l₀} W^{l₁} e^{l₂ z}, with W the textbook WW half-width and
+  z = log(S/K)/(σ√τ). Fitted by regression on the states the network visits (`dhlab.distill`), then its six numbers are tuned on the
+  hedging objective for 300 Adam steps. A shared rule is fitted the same way to the mixture-trained network on paths from all
+  three markets.
 
 **Training**: each Adam step draws 8 (cost, vol) conditions (cost 0 w.p. 0.15, else U(0, 30 bp); vol U(15%, 35%)),
-1,024 paths each, and minimises the mean entropic risk; 2,000 steps, cosine LR from 2e-3, gradient clipping. Seeds 0, 1 and 2 for each model; seeds 0 and 1 for the mixture network.
+1,024 paths each, and minimises the mean objective (entropic risk, a = 1, unless stated); 2,000 steps, cosine LR from 2e-3,
+gradient clipping. Seeds 0, 1 and 2 for every network, plus seeds 3–9 for the GBM, Heston and mixture networks: 126 networks
+in all (`scripts/jobs_all.txt`), including GBM and Heston networks trained for a 60-day option and for the 30-day option
+rebalanced twice a day, and the networks of the harder-questions study below.
 
-**Evaluation**: 100,000 fresh paths per scenario (seeds disjoint from training), every hedger on the same paths,
-the same paths at every cost level, and 95% percentile bootstrap (1,000 resamples) for each price and for paired differences.
+**Evaluation**: 100,000 fresh paths per scenario (seeds disjoint from training and tuning), every hedger on the same paths,
+the same paths at every cost level. Network numbers are means over the three seeds. 95% paired percentile bootstrap CIs
+(2,000 resamples) of those means; two-sided p-values from the bootstrap standard error; Holm (1979) correction within each
+table. The entropic price is split exactly into expected cost + expected hedging loss + aσ²/2 + tail. The sensitivity grid
+uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so intervals use a moving-block bootstrap (blocks of 30).
+
+## Harder questions (`python -m dhlab.advanced` → results/advanced.json)
+
+1. **Exact optimum.** Under GBM the best possible hedge is computable: exponential utility separates the problem from wealth, and
+   dynamic programming over (log-moneyness, position) with Gauss-Hermite expectations gives the optimal no-trade band and price
+   (Hodges–Neuberger, solved numerically as in Clewlow–Hodges 1997; `optimal.py`). The grid price agrees with a Monte Carlo replay
+   of the band, and at zero cost the band collapses to the BS delta (both are tests). Reported: each hedger's share of the
+   improvement over WW that is possible at all, and the network's band drawn against the optimal one.
+2. **Rough volatility.** Rough Bergomi (Bayer–Friz–Gatheral 2016; H = 0.1, η = 1.9, ρ = −0.9; hybrid scheme of
+   Bennedsen–Lunde–Pakkanen 2017 on an 8× finer grid), never used in training. WW tuned on GBM is the fair benchmark,
+   WW tuned on rough paths an oracle.
+3. **Near-digital.** Ten 99.5/100.5 call spreads (a $10 digital smoothed over one dollar), networks trained on it.
+4. **Fixed cost + impact.** $0.01 per trade plus 0.002·S·(shares)². A two-band network (hold inside the outer band, trade back to
+   an inner one; Korn 1998, Zakamouline 2006) against a classical double band with both widths tuned by grid search.
+5. **Two instruments.** Heston with the variance swap of Buehler et al. (2019, §5) as a second instrument (5× the stock's cost rate);
+   delta-vega hedging (daily or with a tuned stock band) against a network with one band per instrument.
+6. **Adversarial training.** Each condition draws four perturbed markets and trains on the worst; compared with the
+   average-case mixture on seven markets, including 3× the jumps, 2× the vol of vol and a 10-point vol shock.
+7. **Seeds.** Ten training seeds for GBM, Heston and the mixture: seed-to-seed spread and whether three are enough.
 
 ## Repository
 
 ```
 src/dhlab/
-  markets.py   GBM / Merton / Heston at a common vol level (pfhedge generators)
-  hedgers.py   BS delta, Whalley-Wilmott, band network, path-wise rollout
-  metrics.py   P&L (pfhedge), entropic risk, CVaR, turnover, paired bootstrap
-  train.py     cost/vol-conditioned training, 3 models × 3 seeds
-  study.py     in-model grid, cross-model matrix, wrong-vol sweep → results/results.json
-  export.py    weights → site/data/networks.json (plain JSON, ~25 KB per net)
-site/          static site: index.html, js/engine.js (JS port), worker.js, app.js, note.js, charts.js
+  markets.py     GBM / Merton / Heston at a common vol level (pfhedge generators), rough Bergomi (hybrid scheme),
+                 the Heston variance swap; call, call-spread and near-digital payoffs
+  hedgers.py     BS delta, Leland, Whalley-Wilmott (+RV), band network, deep hedger, distilled rule, path-wise rollout
+  metrics.py     P&L (pfhedge), entropic risk, CVaR, decomposition, seed-mean paired bootstrap, Holm
+  train.py       cost/vol-conditioned training of every variant (base, robust, rv, dh, a0.5/a2/a5, cvar; call or spread)
+  distill.py     fits and refines the two-line rule → results/distilled.json
+  study.py       in-model grid (+KMK), frontier, cross-model matrix, wrong-vol sweep, objectives, sensitivity grid, horizons
+                 → results/results.json
+  optimal.py     exact optimal band and price under GBM by dynamic programming
+  advanced.py    the seven harder questions → results/advanced.json
+  realdata.py    optional: every hedger on real S&P 500 windows (FRED API, in memory) → results/realdata.json (aggregates)
+  extensions.py  information study (realised vol) and call spread → results/extensions.json
+  export.py      weights → site/data/networks.json (plain JSON)
+site/            static site: index.html, tour.html (guided tour), js/engine.js (JS port), worker.js, app.js, note.js, advanced.js,
+                 findings.js, charts.js, csv.js, tour.js, hero.js (opening animation), play.js (hedge-it-yourself game),
+                 learned.js (band heatmaps)
 tests/         unit tests + JS-vs-Python parity tests (simulators, hedgers, network)
 models/        trained weights (.pt) and loss histories
 results/       results.json, results.md
@@ -136,32 +134,42 @@ results/       results.json, results.md
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-scripts/reproduce.sh          # train 11 networks (≈1.5–2 h on a laptop CPU), study, export, tests
+scripts/reproduce.sh          # 126 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
 ```
 
-Or step by step: `python -m dhlab.train`, `python -m dhlab.study`, `python -m dhlab.export`, `pytest`.
-To view the site: `python -m http.server -d site 8000` and open http://localhost:8000.
+Or step by step: `scripts/train_queue.sh scripts/jobs_all.txt 8`, `python -m dhlab.distill`, `python -m dhlab.study`,
+`python -m dhlab.extensions`, `python -m dhlab.advanced`, `python -m dhlab.export`, `pytest`. For the real-data test, get a free FRED API key and run
+`FRED_API_KEY=... python -m dhlab.realdata` before exporting.
+To view the site: `python scripts/serve.py` (a no-cache static server) or `python -m http.server -d site 8000`.
 
 ## The browser engine
 
 `site/js/engine.js` re-implements the study in about 200 lines of JavaScript: pfhedge's GBM, Merton and Heston/QE
-schemes, BS delta/gamma, the WW band, the MLP forward pass and the pfhedge P&L convention. A Web Worker runs it, so
-5,000 paths × 30 days × 3 hedgers take well under a second. `tests/test_js_parity.py` runs the engine under Node and
-checks that the network bands match torch to 2e-5, that the JS simulators match pfhedge's terminal mean, vol and
-kurtosis, and that JS prices, std and turnover for delta and WW match the Python study within a few percent.
+schemes, BS delta/gamma, the WW band, the MLP forward pass, realised vol, the distilled rule and the pfhedge P&L convention.
+A Web Worker runs it, so 5,000 paths × 30 days × 6 hedgers take well under a second. `tests/test_js_parity.py` runs the
+engine under Node and checks that the network bands match torch to 2e-5, that the JS simulators match pfhedge's terminal
+mean, vol and kurtosis, that JS prices, std and turnover for delta and WW match the Python study within a few percent, and
+that the realised-vol, shifted-band, spread and distilled hedgers give the same positions as Python on the same paths.
 
 ## Limitations
 
-- One contract (ATM, 30 days), daily rebalancing, one risk aversion (a = 1).
+- Mostly one contract (30 days, daily); the horizon study covers 60 days and twice-daily rebalancing for GBM and Heston only.
+  Proportional costs only, except in the fixed-cost study.
 - Under jumps the entropic risk is dominated by a few crash paths. Its intervals are wide and skewed, so read CVaR alongside it.
-- WW is an asymptotic result for small costs under GBM. At 30 bp it is outside the regime it was derived for.
-- The browser lab matches the Python study statistically, not path for path (different RNG).
-- Many cells are tested; headline differences are far from zero, but borderline cells deserve a multiple-comparisons reading.
-- Hedgers never see the Heston variance; a Kallsen & Muhle-Karbe (2015) band with observed variance would be a stronger classical benchmark.
-- Purely simulated dynamics. Nothing is calibrated to market data.
+- WW is an asymptotic result for small costs under GBM. At 30 bp it is outside the regime it was derived for (hence the tuned width).
+- The Heston parameters are published S&P 500 estimates, but nothing is fitted to option prices. The real-data test uses one
+  index, one quote convention (VIX or trailing vol, clipped to the 15–35% training range) and overlapping windows of one history.
+- The exact optimum is computed only for GBM with known vol; elsewhere "optimal" is not available, only better or worse.
+  The variance swap is marked with the physical Heston dynamics (no variance risk premium) and costs are an assumption.
+- The browser lab matches the Python study statistically, not path for path (different RNG); the hedgers themselves match path by path.
+- The networks never see the Heston variance, while the KMK benchmark does, so KMK is given an information advantage.
+  Its band uses the small-cost asymptotics and a v̄-frozen approximation of the delta's dynamics, not the exact Heston solution.
 
 ## References
 
+- Aït-Sahalia, Kimmel (2007). *Maximum likelihood estimation of stochastic volatility models*. Journal of Financial Economics 83(2), 413–452
+- Holm (1979). *A simple sequentially rejective multiple test procedure*. Scandinavian Journal of Statistics 6(2), 65–70
+- Hoggard, Whalley, Wilmott (1994). *Hedging option portfolios in the presence of transaction costs*. Advances in Futures and Options Research 7, 21–35
 - Buehler, Gonon, Teichmann, Wood (2019). *Deep hedging*. Quantitative Finance 19(8), 1271–1291. arXiv:1802.03042
 - Imaki, Imajo, Ito, Minami, Nakagawa (2021). *No-transaction band network: a neural network architecture for efficient deep hedging*. arXiv:2103.01775
 - Whalley, Wilmott (1997). *An asymptotic analysis of an optimal hedging model for option pricing with transaction costs*. Mathematical Finance 7, 307–324
@@ -179,6 +187,13 @@ kurtosis, and that JS prices, std and turnover for delta and WW match the Python
 - Merton (1976). *Option pricing when underlying stock returns are discontinuous*. J. Financial Economics 3, 125–144
 - Heston (1993). *A closed-form solution for options with stochastic volatility*. Review of Financial Studies 6(2), 327–343
 - Andersen (2008). *Simple and efficient simulation of the Heston stochastic volatility model*. J. Computational Finance 11(3)
+- Clewlow, Hodges (1997). *Optimal delta-hedging under transactions costs*. JEDC 21(8–9), 1353–1376
+- Korn (1998). *Portfolio optimisation with strictly positive transaction costs and impulse control*. Finance and Stochastics 2(2), 85–114
+- Almgren, Chriss (2001). *Optimal execution of portfolio transactions*. Journal of Risk 3(2), 5–39
+- Bayer, Friz, Gatheral (2016). *Pricing under rough volatility*. Quantitative Finance 16(6), 887–904
+- Gatheral, Jaisson, Rosenbaum (2018). *Volatility is rough*. Quantitative Finance 18(6), 933–949. arXiv:1410.3394
+- Bennedsen, Lunde, Pakkanen (2017). *Hybrid scheme for Brownian semistationary processes*. Finance and Stochastics 21(4), 931–965. arXiv:1507.03004
+- McCrickerd, Pakkanen (2018). *Turbocharging Monte Carlo pricing for the rough Bergomi model*. Quantitative Finance 18(11), 1877–1886. arXiv:1708.02563
 
 ## License
 

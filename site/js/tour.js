@@ -1,0 +1,552 @@
+// Guided tour: one idea per chapter, in plain language, every number read from the study files.
+// Chapters 1-4 tell one continuous story on the same simulated path: you sold an option →
+// delta hedging → the classical no-trade band → the band the network learned.
+import { simulate, runHedger, HEDGERS, nnBand, bsDelta, wwWidth, PRODUCTS, N_STEPS, DT, STRIKE } from "./engine.js";
+import { drawChart } from "./charts.js";
+
+const $ = (id) => document.getElementById(id);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const pct = (x, d = 0) => `${(100 * x).toFixed(d)}%`;
+const money = (x) => `$${Math.abs(x).toFixed(2)}`;
+const MARKET = { gbm: "Calm market", heston: "Changing volatility", merton: "Sudden jumps", mixture: "All three mixed" };
+const MARKET_SUB = { gbm: "Black-Scholes world", heston: "Heston, S&P 500 estimates", merton: "Merton jump-diffusion", mixture: "domain randomisation" };
+
+// plain-language glossary, shown on hover / focus / tap
+const DEF = {
+  option: ["Call option", "A contract that pays its buyer max(stock − $100, 0) at expiry. You sold it, so you owe that amount."],
+  hedge: ["Hedge", "Holding shares so that a rise in the stock, which makes you owe more, also makes you money."],
+  delta: ["Delta", "The textbook number of shares to hold: how much the option's value moves per $1 move in the stock. Between 0 and 1."],
+  cost: ["Transaction cost", "Every share bought or sold loses a small fraction of its price to spreads and fees. Here 0.2% of each trade."],
+  band: ["No-trade band", "A range around delta. Inside it you do nothing; you only trade when your position leaves the range, and only back to its edge."],
+  price: ["Price", "The premium you would need to charge to be comfortable selling the option, given your costs and your risk. Lower means a better hedger."],
+  network: ["Neural network", "A small model (3 layers of 32 units) that outputs the two edges of the band, trained on millions of simulated paths to make the price as low as possible."],
+  tour: ["Like this", "Hover, focus or tap a dotted word to see what it means. The definitions stay out of the way otherwise."],
+  frontier: ["Trade-off curve", "Every width of the classic band gives one mix of costs and risk. Joining them traces a curve."],
+};
+const term = (key, text) => `<button type="button" class="term" data-def="${key}">${text}</button>`;
+
+// ---------- the story path ----------
+const STORY = { model: "gbm", vol: 0.2, cost: 0.002 };
+let story = null, R = null, RD = null, nets = null, A = null;
+const NAMES = { delta: "Daily delta", ww: "Classic band", nn: "Neural band" };
+
+function pickSeed() {
+  // a path that dips and then ends in the money, crossing the strike: the band has work to do
+  for (let seed = 7; seed < 400; seed++) {
+    const s = simulate("gbm", 0.2, 1, seed);
+    let crosses = 0;
+    for (let t = 1; t <= N_STEPS; t++) if ((s[t] - STRIKE) * (s[t - 1] - STRIKE) < 0) crosses++;
+    if (s[N_STEPS] > 102 && s[N_STEPS] < 107 && crosses >= 3 && Math.min(...s) < 98) return seed;
+  }
+  return 11;
+}
+
+function buildStory() {
+  const { model, vol, cost } = STORY, legs = PRODUCTS.call;
+  const spot = simulate(model, vol, 1, pickSeed());
+  const pol = { delta: HEDGERS.delta(legs), ww: HEDGERS.ww(legs), nn: HEDGERS.nn(nets[model]) };
+  const units = {}, cum = {}, trades = {};
+  for (const k of Object.keys(pol)) {
+    const u = runHedger(pol[k], spot, 1, vol, cost, legs).unit;
+    const c = [], n = []; let cc = 0, nn = 0, prev = 0;
+    for (let t = 0; t < N_STEPS; t++) {
+      if (Math.abs(u[t] - prev) > 1e-9) nn++;
+      cc += cost * Math.abs(u[t] - prev) * spot[t]; prev = u[t]; c.push(cc); n.push(nn);
+    }
+    units[k] = Array.from(u); cum[k] = c; trades[k] = n;
+  }
+  const bands = { wwLo: [], wwHi: [], nnLo: [], nnHi: [] };
+  for (let t = 0; t < N_STEPS; t++) {
+    const lm = Math.log(spot[t] / STRIKE), tau = (N_STEPS - t) * DT, d = bsDelta(lm, tau, vol), w = wwWidth(lm, tau, vol, cost);
+    const [a, b] = nnBand(nets[model], lm, tau, vol, cost);
+    bands.wwLo.push(d - w); bands.wwHi.push(d + w); bands.nnLo.push(a); bands.nnHi.push(b);
+  }
+  return { spot: Array.from(spot), units, cum, trades, bands };
+}
+
+// ---------- data helpers ----------
+const at = (m, c) => R.in_model.find((r) => r.model === m && Math.abs(r.cost - c) < 1e-9);
+const cx = (t, e) => R.cross.find((r) => r.train === t && r.eval === e);
+const savedPct = (row, b = "ww") => {
+  const t = row.tests[`nn_vs_${b}`], base = row.hedgers[b].price;
+  return { v: -t.d[0] / base, lo: -t.d[2] / base, hi: -t.d[1] / base, sig: t.sig === -1 };
+};
+const recovered = (row, k) => row.hedgers[k] ? (row.hedgers.ww.price - row.hedgers[k].price) / (row.hedgers.ww.price - row.hedgers.nn.price) : NaN;
+const MS = ["gbm", "heston", "merton"];
+
+// the frontier (10 bp) where the network sits furthest below the classic curve, relative to its risk
+function frontierGap(F) {
+  const nn = F.points.find((p) => p.name === "nn"), ww = F.points.filter((p) => p.name === "ww");
+  for (let i = 1; i < ww.length; i++) {
+    const a = ww[i - 1], b = ww[i];
+    if ((a.cost_paid - nn.cost_paid) * (b.cost_paid - nn.cost_paid) <= 0 && a.cost_paid !== b.cost_paid)
+      return (a.he_std + (b.he_std - a.he_std) * (nn.cost_paid - a.cost_paid) / (b.cost_paid - a.cost_paid) - nn.he_std) / nn.he_std;
+  }
+  return 0;
+}
+const bestFrontier = () => R.frontier.filter((f) => Math.abs(f.cost - 0.001) < 1e-9).map((F) => ({ F, gap: frontierGap(F) })).sort((a, b) => b.gap - a.gap)[0];
+const worstRegret = (t) => Math.max(...MS.map((e) => cx(t, e).nn.price - cx(t, e).oracle_price));
+const safest = () => ["gbm", "heston", "merton", "mixture"].sort((a, b) => worstRegret(a) - worstRegret(b))[0];
+
+// ---------- chapters ----------
+const SLIDES = [
+  { id: "start", cover: true, chap: "Start", title: "How a neural network learns when not to trade" },
+  {
+    id: "sold", chap: "The problem", title: "You sold an option. Now the stock moves.",
+    body: () => `<p>A customer paid you for an ${term("option", "option")} on a $100 stock: in 30 days you owe them whatever the stock ends <em>above</em> $100.</p>
+      <p>To protect yourself you hold some shares, a ${term("hedge", "hedge")}. The whole question is: how many, each day?</p>`,
+    score: "owe", scene: { pos: false },
+  },
+  {
+    id: "delta", chap: "The textbook answer", title: "Hold “delta” shares. Trade every day.",
+    body: () => `<p>Black-Scholes gives an exact number of shares to hold, the ${term("delta", "delta")}. It moves whenever the stock moves, so the textbook hedger trades every single day.</p>
+      <p>Each trade has a ${term("cost", "cost")}. Watch it add up.</p>`,
+    score: ["delta"], scene: { hedgers: ["delta"] },
+  },
+  {
+    id: "band", chap: "The smarter classic", title: "Only trade when you drift too far.",
+    body: () => `<p>Whalley and Wilmott (1997) found a ${term("band", "no-trade band")}: close to delta, being slightly off costs less than trading back. Inside the orange band, do nothing.</p>
+      <p>The catch: the band comes from a formula for an idealised, calm market.</p>`,
+    score: ["delta", "ww"], scene: { hedgers: ["delta", "ww"], bands: ["ww"] },
+  },
+  {
+    id: "network", chap: "The idea", title: "Let a neural network draw the band.",
+    body: () => `<p>Same inputs, but now a ${term("network", "neural network")} draws the band's edges. It learned them by hedging millions of simulated paths and keeping whatever made hedging cheapest.</p>
+      <p>Unlike the formula, it can bend the band: the green one is not centred on delta.</p>`,
+    score: ["delta", "ww", "nn"], scene: { hedgers: ["delta", "ww", "nn"], bands: ["ww", "nn"] },
+  },
+  {
+    id: "results", chap: "Does it work?",
+    title: () => {
+      const k = MS.filter((m) => savedPct(at(m, 0.001)).sig).length;
+      return k === 3 ? "Cheaper than the classic band in every market." : k === 0 ? "No clear win over the classic band." : `Cheaper than the classic band in ${k} of 3 markets.`;
+    },
+    body: () => `<p>One path proves nothing. So every hedger runs on the same 100,000 simulated paths in three kinds of market, at a 10 bp cost.</p>
+      <p>The score is the ${term("price", "price")} each one would have to charge to sell the option. Lower is better.</p>`,
+    take: () => {
+      const n = R.in_model.filter((r) => r.cost > 0).length;
+      const wins = R.in_model.filter((r) => r.cost > 0 && ["ww", "delta", "leland", "ww_tuned"].every((b) => r.tests[`nn_vs_${b}`].sig === -1)).length;
+      return `Across ${n} market and cost settings, it beats every classical hedger at once in ${wins}, after correcting for multiple comparisons.`;
+    },
+    visual: "results",
+  },
+  {
+    id: "why", chap: "Why it wins", title: "A better trade-off, not just a better setting.",
+    body: () => `<p>Narrow bands pay more in costs; wide bands carry more risk. Every width of the classic band lies on one ${term("frontier", "curve")}.</p>
+      <p>Landing <em>below</em> that curve means less risk for the same costs, which no width of the classic band can buy.</p>`,
+    take: () => {
+      const { F, gap } = bestFrontier();
+      return gap > 0.002 ? `With ${MARKET[F.model].toLowerCase()}, the network sits ${pct(gap, 1)} below the curve.`
+        : "The network sits on the curve: its edge is choosing the right width for each situation, not a new trade-off.";
+    },
+    visual: "frontier",
+  },
+  {
+    id: "optimum", chap: "How close to perfect?", when: () => !!(A && A.optimum),
+    title: () => { const c = optRow().capture.nn; return c >= 0.9 ? "Almost exactly the best possible hedge." : c >= 0.6 ? "Most of the way to the best possible hedge." : "Better than the formula, far from perfect."; },
+    body: () => `<p>In the calm market the truly best strategy can be computed exactly, by brute force over every price and every position. Nobody showed it to the network.</p>
+      <p>The shaded area is that best possible band. The green lines are the band the network learned on its own.</p>`,
+    take: () => { const r = optRow(); return `Of everything that can be gained over the classic band, the network gets ${pct(r.capture.nn)}; the tuned formula gets ${pct(r.capture.ww_tuned)}.`; },
+    visual: "optimum",
+  },
+  {
+    id: "rule", chap: "Opening the black box", title: "Most of what it learned fits in two lines.",
+    body: () => `<p>A network is hard to trust. So each edge of its band is approximated by a simple formula with three numbers, tuned on the same goal.</p>
+      <p>How much of the network's advantage does the formula keep?</p>`,
+    take: () => {
+      const own = MS.map((m) => recovered(at(m, 0.001), "distilled")), common = MS.map((m) => recovered(at(m, 0.001), "distilled_common"));
+      const lo = Math.min(...own), hi = Math.max(...own);
+      const head = lo >= 0.5 ? `Six numbers per market keep ${pct(lo)}–${pct(hi)} of the advantage.` : `Six numbers capture the network well in some markets (up to ${pct(hi)}), not all.`;
+      if (!common.every(Number.isFinite)) return head;
+      const cl = Math.min(...common);
+      return head + (cl >= 0.5 ? ` Even one shared rule keeps at least ${pct(cl)}.` : " One shared rule is not enough: each market needs its own numbers.");
+    },
+    visual: "rule",
+  },
+  {
+    id: "breaks", chap: "When it breaks", title: "Trained in the wrong world, it can lose.",
+    body: () => `<p>A network only knows the market it was trained on. So every network is also tested in the other markets.</p>
+      <p>${safest() === "mixture" ? "Training on a mix of all three worlds turns out to be the safest choice." : `The most robust choice here is the network trained on the ${MARKET[safest()].toLowerCase()}.`}</p>`,
+    take: () => `Worst case against the right specialist: ${worstRegret("mixture").toFixed(2)} for the mixed-trained network, ${worstRegret("merton").toFixed(2)} for the jump-trained one.`,
+    visual: "breaks",
+  },
+  {
+    id: "real", chap: "Out of sample", title: "On real S&P 500 paths.", when: () => !!(RD && RD.rows),
+    body: () => `<p>Everything so far was simulated. Here every hedger runs on ${RD.meta.n_windows.toLocaleString("en-US")} real 30-day windows of the S&amp;P 500
+      (${RD.meta.first_window.slice(0, 4)}–${RD.meta.last_window.slice(0, 4)}), with the VIX as the volatility estimate. The networks never saw real data.</p>`,
+    take: () => {
+      const s = RD.rows.find((r) => r.quote === "vix" && r.cost === 0.001).tests.nn_mixture_vs_ww_tuned;
+      return s.sig === -1 ? "The mixed-trained network is still significantly cheaper than the tuned classic band." : s.sig === 1 ? "On real paths the tuned classic band is significantly cheaper: the simulated edge does not carry over." : "On real paths the difference is within noise.";
+    },
+    visual: "real",
+  },
+  {
+    id: "you", chap: "Your turn", title: "Now try to beat it yourself.",
+    body: () => `<p>Everything in this tour runs live in your browser: the simulator, the hedgers and the trained networks.</p>`,
+    visual: "cta",
+  },
+];
+
+// ---------- rendering ----------
+let slides = [], cur = 0, raf = 0;
+const titleOf = (S) => (typeof S.title === "function" ? S.title() : S.title);
+
+const chapters = () => slides.filter((s) => !s.cover);
+
+function renderCover(dir) {
+  const ch = chapters();
+  $("t-stage").innerHTML = `
+    <section class="t-slide t-cover ${dir < 0 ? "in-left" : ""}" aria-label="Guided tour: start page">
+      <div class="t-copy">
+        <div class="t-kicker"><span class="pill">Guided tour</span>${ch.length} short chapters · about 2 minutes</div>
+        <h1 class="t-hero">How a neural network learns when <em>not</em> to trade.</h1>
+        <p class="t-lede">A plain-language walk through what the Deep Hedging Lab found. No finance background needed: every
+          <button type="button" class="term" data-def="tour">dotted word</button> has a short definition.</p>
+        <div class="t-cover-cta">
+          <button type="button" class="t-start" id="t-start">Start the tour <span class="arr" aria-hidden="true">→</span></button>
+          <a href="index.html">or skip to the full study</a>
+        </div>
+        <p class="t-keys"><kbd>←</kbd><kbd>→</kbd> to move between chapters · <kbd>Esc</kbd> to leave</p>
+      </div>
+      <div class="t-vis">
+        <div class="t-fig-h"><b>In this tour</b></div>
+        <ol class="t-toc">${ch.map((c, k) => `<li><button type="button" data-k="${k + 1}"><span class="n">${String(k + 1).padStart(2, "0")}</span>
+          <span class="c">${c.chap}</span><span class="q">${titleOf(c)}</span></button></li>`).join("")}</ol>
+      </div>
+    </section>`;
+  $("t-start").addEventListener("click", () => go(1));
+  $("t-stage").querySelectorAll(".t-toc button").forEach((b) => b.addEventListener("click", () => render(+b.dataset.k, 1)));
+}
+
+function render(i, dir = 0) {
+  cur = Math.max(0, Math.min(slides.length - 1, i));
+  const S = slides[cur], title = titleOf(S), take = S.take ? S.take() : "";
+  $("tour").classList.toggle("is-cover", !!S.cover);
+  $("t-steps").querySelectorAll("button").forEach((b, k) => {
+    b.setAttribute("aria-current", k + 1 === cur ? "step" : "false");
+    b.classList.toggle("done", k + 1 < cur);
+  });
+  if (location.hash !== `#${S.id}`) history.replaceState(null, "", `#${S.id}`);
+  document.title = S.cover ? "Guided tour · Deep Hedging Lab" : `${title} · Deep Hedging Lab tour`;
+  $("t-prev").disabled = cur === 0;
+  if (S.cover) { renderCover(dir); bindTerms($("t-stage")); return; }
+  $("t-stage").innerHTML = `
+    <section class="t-slide ${dir > 0 ? "in-right" : dir < 0 ? "in-left" : ""}" aria-roledescription="slide" aria-label="Chapter ${cur} of ${slides.length - 1}: ${title}">
+      <div class="t-copy">
+        <div class="t-chap"><b>${String(cur).padStart(2, "0")}<span>/${String(slides.length - 1).padStart(2, "0")}</span></b>${S.chap}</div>
+        <h1 class="t-title">${title}</h1>
+        <div class="t-body">${S.body()}</div>
+        ${S.score ? `<div class="t-score" id="t-score"></div>` : take ? `<p class="t-take">${take}</p>` : ""}
+      </div>
+      <div class="t-vis" id="t-vis"></div>
+    </section>`;
+  const next = slides[cur + 1];
+  $("t-next").innerHTML = next ? `<small>Next</small> ${next.chap} <span class="arr" aria-hidden="true">→</span>` : `Explore the lab <span class="arr" aria-hidden="true">→</span>`;
+  bindTerms($("t-stage"));
+  drawVisual(S, true);
+}
+
+function drawVisual(S, animate) {
+  cancelAnimationFrame(raf);
+  const vis = $("t-vis");
+  if (S.scene) return storyVisual(vis, S, animate && !reduced);
+  if (!vis) return;
+  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, cta: ctaVisual })[S.visual](vis);
+}
+
+const stacked = () => matchMedia("(max-width: 960px), (max-height: 640px)").matches;
+const visHeight = (vis) => (stacked() ? Math.min(560, Math.max(460, innerWidth * 1.1)) : Math.max(380, vis.clientHeight));
+const chartFont = () => (innerWidth < 600 ? 11 : 13);
+
+// chapters 1-4: the shared path, revealed day by day, with a ticking scoreboard in the text column
+function storyVisual(vis, S, animate) {
+  const C = { delta: css("--delta"), ww: css("--ww"), nn: css("--nn"), ink: css("--ink"), muted: css("--muted"), bad: css("--bad") };
+  const sc = S.scene, showPos = sc.pos !== false, hs = sc.hedgers || [];
+  vis.innerHTML = `
+    <div class="t-fig-h"><b>Stock price</b><span class="day" id="t-day"></span></div>
+    <canvas id="t-spot" role="img" aria-label="Simulated stock price over 30 trading days"></canvas>
+    ${showPos ? `<div class="t-gap"></div><div class="t-fig-h"><b>Shares held</b><span>● a trade by the ${NAMES[hs[hs.length - 1]].toLowerCase()}${sc.bands ? " · shaded: its no-trade band" : ""}</span></div>
+      <canvas id="t-pos" role="img" aria-label="Shares held by each hedger"></canvas>` : ""}
+    <div class="t-cap"><span>One simulated path · 20% volatility · 0.2% cost per trade</span><button type="button" id="t-replay">↻ Replay</button></div>`;
+  const H = visHeight(vis) - 110, hSpot = showPos ? Math.round(H * 0.38) : Math.round(H * 0.8), hPos = Math.round(H * 0.62);
+  const fs = chartFont(), narrow = innerWidth < 600, mr = showPos ? (narrow ? 88 : 120) : (narrow ? 70 : 96);
+  const smin = Math.min(...story.spot, STRIKE), smax = Math.max(...story.spot, STRIKE), pad = (smax - smin) * 0.12 + 0.5;
+  const alpha = (c, a) => c + Math.round(a * 255).toString(16).padStart(2, "0");
+
+  const score = $("t-score");
+  const drawScore = (d, done) => {
+    if (!score) return;
+    if (S.score === "owe") {
+      const owe = Math.max(story.spot[Math.min(d, N_STEPS)] - STRIKE, 0);
+      score.innerHTML = `<div class="t-score-h">${done ? "At expiry you owe the customer" : "If it ended today, you would owe"}</div>
+        <div class="t-score-row t-owe ${done ? "done" : ""}"><span class="num">${money(owe)}</span></div>`;
+      return;
+    }
+    const day = Math.min(d, N_STEPS - 1);
+    score.innerHTML = `<div class="t-score-h">Trading costs paid so far</div>` + S.score.map((k) => `
+      <div class="t-score-row"><span class="who"><i style="background:${C[k]}"></i>${NAMES[k]}<span class="sub">${story.trades[k][day]} trade${story.trades[k][day] === 1 ? "" : "s"}</span></span><span class="num">${money(story.cum[k][day])}</span></div>`).join("");
+  };
+
+  const drawAt = (p) => {
+    const day = Math.min(N_STEPS, Math.floor(p)), frac = p - Math.floor(p), done = p >= N_STEPS;
+    const xs = [], ys = [];
+    for (let t = 0; t <= day; t++) { xs.push(t); ys.push(story.spot[t]); }
+    if (day < N_STEPS && frac > 0) { xs.push(day + frac); ys.push(story.spot[day] + (story.spot[day + 1] - story.spot[day]) * frac); }
+    const now = ys[ys.length - 1], tNow = xs[xs.length - 1], owe = Math.max(now - STRIKE, 0);
+    const spotOverlay = (ctx, { X, Y, fs }) => {
+      ctx.font = `500 ${fs}px ${css("--font-ui")}`; ctx.textBaseline = "bottom"; ctx.textAlign = "left";
+      const lab = showPos ? "strike $100" : "strike $100: above it, you owe the difference";
+      ctx.lineWidth = 5; ctx.lineJoin = "round"; ctx.strokeStyle = css("--bg"); ctx.strokeText(lab, X(0) + 6, Y(STRIKE) - 5);
+      ctx.fillStyle = C.muted; ctx.fillText(lab, X(0) + 6, Y(STRIKE) - 5);
+      if (owe > 0.05 && !showPos) {
+        // the amount owed, as a red bracket between the strike and today's price
+        const x = X(tNow) + 10;
+        ctx.strokeStyle = C.bad; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x - 4, Y(STRIKE)); ctx.lineTo(x, Y(STRIKE)); ctx.lineTo(x, Y(now)); ctx.lineTo(x - 4, Y(now)); ctx.stroke();
+        ctx.fillStyle = C.bad; ctx.textBaseline = "middle"; ctx.font = `600 ${fs}px ${css("--font-ui")}`;
+        ctx.fillText(`owe ${money(owe)}`, x + 6, (Y(STRIKE) + Y(now)) / 2);
+      }
+      // today's price
+      ctx.beginPath(); ctx.arc(X(tNow), Y(now), 4.5, 0, 7); ctx.fillStyle = C.ink; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = css("--bg"); ctx.stroke();
+    };
+    drawChart($("t-spot"), {
+      overlay: spotOverlay,
+      series: [{ x: [0, 30], y: [STRIKE, STRIKE], color: C.muted, width: 1, dash: [4, 4] },
+        { x: xs, y: ys, color: C.ink, width: 2.5, name: "Stock", fill: showPos ? undefined : alpha(C.ink, 0.05) }],
+      xDomain: [0, 30], yDomain: [smin - pad, smax + pad], height: hSpot, fontSize: fs, marginRight: mr, yFmt: (v) => `$${v.toFixed(0)}`,
+      xTicks: showPos ? [] : [0, 10, 20, 30], xLabel: showPos ? "" : "trading day", tipTitle: (x) => `Day ${Math.round(x)}`, tipFmt: (v) => `$${v.toFixed(2)}`,
+    });
+    if (showPos) {
+      const upto = Math.min(day, N_STEPS - 1), bx = [];
+      for (let t = 0; t <= upto; t++) bx.push(t);
+      const band = (k) => ({ x: bx, lo: story.bands[`${k}Lo`].slice(0, upto + 1), hi: story.bands[`${k}Hi`].slice(0, upto + 1), color: alpha(C[k], k === "nn" ? 0.26 : 0.18), name: `${NAMES[k]} (range)` });
+      const pos = (k) => { const x = bx.slice(), y = x.map((t) => story.units[k][t]); x.push(Math.min(p, N_STEPS)); y.push(story.units[k][upto]); return { x, y }; };
+      // one focus per chapter: the newest hedger is drawn strong with its trades marked, earlier ones fade back
+      const focus = hs[hs.length - 1];
+      const tradeDots = (ctx, { X, Y }) => {
+        [focus].forEach((k) => {
+          let prev = 0;
+          for (let t = 0; t <= upto; t++) {
+            const u = story.units[k][t];
+            if (Math.abs(u - prev) > 1e-9) {
+              ctx.beginPath(); ctx.arc(X(t), Y(u), 4, 0, 7);
+              ctx.fillStyle = C[k]; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = css("--bg"); ctx.stroke();
+            }
+            prev = u;
+          }
+        });
+      };
+      drawChart($("t-pos"), {
+        overlay: tradeDots,
+        bands: (sc.bands || []).filter((k) => k === focus).map(band),
+        series: [
+          // earlier bands: dashed edges only
+          ...(sc.bands || []).filter((k) => k !== focus).flatMap((k) => [`${k}Lo`, `${k}Hi`].map((e) => ({ x: bx, y: story.bands[e].slice(0, upto + 1), color: alpha(C[k], 0.7), width: 1, dash: [3, 3] }))),
+          ...hs.map((k) => ({ ...pos(k), color: k === focus ? C[k] : alpha(C[k], 0.45), width: k === focus ? 2.8 : 1.6, step: true, name: NAMES[k], label: NAMES[k] })),
+        ],
+        endLabels: true, xDomain: [0, 30], yDomain: [-0.02, 1.02], height: hPos, fontSize: fs, marginRight: mr,
+        yFmt: (v) => v.toFixed(1), xLabel: "trading day", hoverX: bx, tipTitle: (x) => `Day ${x}`, tipFmt: (v) => v.toFixed(2),
+      });
+    }
+    $("t-day").textContent = done ? "Expiry" : `Day ${day}`;
+    drawScore(day, done);
+  };
+  let t0 = null;
+  const step = (now) => {
+    if (t0 === null) t0 = now;
+    const p = Math.min(N_STEPS, (now - t0) / 120);
+    drawAt(p);
+    if (p < N_STEPS) raf = requestAnimationFrame(step);
+  };
+  const play = () => { cancelAnimationFrame(raf); t0 = null; raf = requestAnimationFrame(step); };
+  $("t-replay").addEventListener("click", () => (reduced ? drawAt(N_STEPS) : play()));
+  if (animate) play(); else drawAt(N_STEPS);
+}
+
+function resultsVisual(vis) {
+  const rows = MS.map((m) => ({ m, s: savedPct(at(m, 0.001)), d: savedPct(at(m, 0.001), "delta") }));
+  const max = Math.max(...rows.map((r) => r.s.hi), 0.01) * 1.05, X = (v) => `${(100 * Math.max(0, v)) / max}%`;
+  vis.innerHTML = `
+    <div class="t-fig-h"><b>How much lower the network's price is than the classic band's</b><span>10 bp cost</span></div>
+    <div class="t-big">${rows.map((r) => `
+      <div>
+        <h4>${MARKET[r.m]}</h4><div class="src">${MARKET_SUB[r.m]}</div>
+        <div class="v ${r.s.sig ? "" : "ns"}">${pct(r.s.v, 1)}</div>
+        <div class="l">${r.s.sig ? "cheaper" : "not significant"}</div>
+        <div class="ci" title="95% confidence interval"><span style="left:${X(r.s.lo)};width:calc(${X(r.s.hi)} - ${X(r.s.lo)})"></span><i style="left:${X(r.s.v)}"></i></div>
+        <div class="cil">95% interval ${pct(r.s.lo, 1)} to ${pct(r.s.hi, 1)}</div>
+        <div class="vs">vs trading to delta every day: <b>${pct(r.d.v, 0)}</b> cheaper</div>
+      </div>`).join("")}
+    </div>
+    <div class="t-cap"><span>Seed mean of 3 networks · 100,000 paths per market · paired bootstrap</span></div>`;
+}
+
+function frontierVisual(vis) {
+  const C = { ww: css("--ww"), nn: css("--nn") };
+  const { F } = bestFrontier();
+  const ww = F.points.filter((p) => p.name === "ww"), nn = F.points.find((p) => p.name === "nn");
+  const inFrame = [...ww.filter((p) => p.k <= 1.4), nn], ys = inFrame.map((p) => p.he_std), xs = ww.map((p) => p.cost_paid);
+  const pad = (Math.max(...ys) - Math.min(...ys)) * 0.14;
+  vis.innerHTML = `<div class="t-fig-h"><b>${MARKET[F.model]} · costs paid against risk left</b><span>lower-left is better</span></div>
+    <canvas id="t-front" role="img" aria-label="Costs against risk for every width of the classic band, with the network's point"></canvas>
+    <div class="t-cap"><span>Orange: the classic band from very narrow (right) to very wide (left) · 10 bp cost</span></div>`;
+  const tip = (p) => [["costs paid", p.cost_paid.toFixed(3)], ["risk left (sd)", p.he_std.toFixed(3)], ["price", p.price.toFixed(3)]];
+  drawChart($("t-front"), {
+    series: [{ x: ww.map((p) => p.cost_paid), y: ww.map((p) => p.he_std), color: C.ww, width: 2.5 }],
+    points: [
+      ...ww.map((p) => ({ x: p.cost_paid, y: p.he_std, color: C.ww, r: p.k === 1 ? 6 : 3.5, name: p.k === 0 ? "Trade to delta every day" : `Classic band × ${p.k}`, tip: tip(p),
+        text: p.k === 0 ? "trade every day" : p.k === 1 ? "textbook band" : "", textPos: p.k === 0 ? "above" : undefined })),
+      { x: nn.cost_paid, y: nn.he_std, color: C.nn, r: 9, name: "Neural network", tip: tip(nn), text: "neural network", textPos: "left" },
+    ],
+    hover: "nearest", xPad: 0.08, fontSize: chartFont(), height: visHeight(vis) - 90, xLabel: "average trading costs paid ($)", yLabel: "risk left (sd of hedging error)",
+    yDomain: [Math.min(...ys) - pad, Math.max(...ys) + pad], xDomain: [Math.min(...xs), Math.max(...xs)], xFmt: (v) => v.toFixed(2), yFmt: (v) => v.toFixed(2),
+  });
+}
+
+const optRow = () => A.optimum.rows.find((r) => r.cost === 0.001) || A.optimum.rows[0];
+
+function optimumVisual(vis) {
+  const B = A.optimum.bands.find((b) => b.days_left === 15) || A.optimum.bands[0];
+  const S = B.x.map((x) => 100 * Math.exp(x)), rel = (k) => B[k].map((v, j) => v - B.delta[j]);
+  const C = { ink: css("--ink"), nn: css("--nn"), ww: css("--ww") };
+  vis.innerHTML = `<div class="t-fig-h"><b>No-trade band, 15 days before expiry</b><span>shares held minus delta</span></div><canvas id="t-opt"></canvas>
+    <div class="t-cap"><span>Calm (GBM) market · 10 bp cost · shaded: the exact optimum, computed by dynamic programming</span></div>`;
+  const series = [{ x: S, y: rel("ww_lo"), color: C.ww, width: 1.6, dash: [5, 4], label: "Classic band" }, { x: S, y: rel("ww_hi"), color: C.ww, width: 1.6, dash: [5, 4] }];
+  if (B.nn_lo) series.push({ x: S, y: rel("nn_hi"), color: C.nn, width: 2.6, label: "Neural network" }, { x: S, y: rel("nn_lo"), color: C.nn, width: 2.6 });
+  drawChart($("t-opt"), {
+    bands: [{ x: S, lo: rel("opt_lo"), hi: rel("opt_hi"), color: C.ink + "2e", name: "Best possible" }], series, endLabels: true,
+    fontSize: chartFont(), height: visHeight(vis) - 90, marginRight: 120, zeroLine: true, hover: false,
+    xLabel: "stock price ($)", xFmt: (v) => `$${v.toFixed(0)}`, yFmt: (v) => (v > 0 ? "+" : "") + v.toFixed(2),
+    overlay: (ctx, { X, Y, fs }) => {
+      const j = Math.round(S.length * 0.18), y = (B.opt_hi[j] - B.delta[j] + B.opt_lo[j] - B.delta[j]) / 2;
+      ctx.font = `600 ${fs}px ${css("--font-ui")}`; ctx.fillStyle = C.ink; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText("best possible", X(S[j]), Y(y));
+    },
+  });
+}
+
+function ruleVisual(vis) {
+  const rows = MS.map((m) => ({ m, own: recovered(at(m, 0.001), "distilled"), common: recovered(at(m, 0.001), "distilled_common") }));
+  const cell = (v, alt) => `<div><span class="bar ${alt ? "alt" : ""}"><span style="width:${Math.max(0, Math.min(1, v)) * 100}%"></span></span><span class="pc">${Number.isFinite(v) ? pct(v) : "–"}</span></div>`;
+  vis.innerHTML = `
+    <div class="t-formula">
+      <div class="row"><span class="lab">upper edge</span> = delta + <span class="c-p">a</span>·<span class="c-w">W</span><sup class="c-p">b</sup>·e<sup><span class="c-p">c</span><span class="c-z">z</span></sup></div>
+      <div class="row"><span class="lab">lower edge</span> = delta − <span class="c-p">a′</span>·<span class="c-w">W</span><sup class="c-p">b′</sup>·e<sup><span class="c-p">c′</span><span class="c-z">z</span></sup></div>
+    </div>
+    <div class="t-key"><span><b class="c-w">W</b> width of the classic band</span><span><b class="c-z">z</b> how far the stock is from $100</span><span><b class="c-p">a b c</b> the six numbers</span></div>
+    <div class="t-kept">
+      <div class="h">Share of the network's advantage kept</div><div class="h">Own rule per market</div><div class="h">One rule for all</div>
+      ${rows.map((r) => `<div><b>${MARKET[r.m]}</b></div>${cell(r.own)}${cell(r.common, true)}`).join("")}
+    </div>
+    <div class="t-cap"><span>Fitted to the network's band, then tuned on the hedging goal · 10 bp cost</span></div>`;
+}
+
+function breaksVisual(vis) {
+  const trains = ["gbm", "heston", "merton", "mixture"];
+  const cellOf = (t, e) => {
+    const s = cx(t, e).tests.vs_ww, v = -s.d[0], k = s.sig === -1 ? "good" : s.sig === 1 ? "bad" : "";
+    return `<div class="c ${k} ${t === e ? "own" : ""}" title="Trained on ${MARKET[t]}, tested on ${MARKET[e]}: ${v >= 0 ? "saves" : "costs"} ${Math.abs(v).toFixed(3)} vs the classic band">
+      <span class="n">${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}</span><span class="w">${k === "good" ? "beats the classic band" : k === "bad" ? "loses to it" : "can't tell"}</span></div>`;
+  };
+  vis.innerHTML = `
+    <div class="t-fig-h"><b>Price saved against the classic band, by where each network was trained and tested</b></div>
+    <div class="t-mx">
+      <div></div>${MS.map((e) => `<div class="ch">tested on<b>${MARKET[e]}</b></div>`).join("")}
+      ${trains.map((t) => `<div class="rh">${MARKET[t]}<small>trained on</small></div>${MS.map((e) => cellOf(t, e)).join("")}`).join("")}
+    </div>
+    <div class="t-legend"><span><i style="background:color-mix(in srgb, var(--good) 16%, var(--bg))"></i>significantly better</span>
+      <span><i style="background:color-mix(in srgb, var(--bad) 16%, var(--bg))"></i>significantly worse</span>
+      <span><i style="background:var(--grid)"></i>can't tell</span><span><i style="box-shadow:inset 0 0 0 2px var(--ink)"></i>its own market</span></div>
+    <div class="t-cap"><span>Positive = cheaper than the classic band · 10 bp cost · 100,000 paths per column</span></div>`;
+}
+
+function realVisual(vis) {
+  const row = RD.rows.find((r) => r.quote === "vix" && r.cost === 0.001);
+  const ks = [["delta", "Daily delta"], ["ww", "Classic band"], ["ww_tuned", "Classic band, tuned"], ["nn_mixture", "Neural band (mixed-trained)"], ["distilled_common", "Two-line rule"]];
+  const vals = ks.map(([k]) => row.hedgers[k].price), lo = Math.min(...vals) * 0.98, hi = Math.max(...vals);
+  vis.innerHTML = `<div class="t-fig-h"><b>Price on real S&amp;P 500 windows, VIX as the vol · lower is better</b></div>
+    ${ks.map(([k, l]) => `<div class="t-hbar"><span>${l}</span><span class="bar"><span class="${k.startsWith("nn") || k === "distilled_common" ? "nn" : ""}" style="width:${(100 * (row.hedgers[k].price - lo)) / (hi - lo)}%"></span></span><span class="pc">${row.hedgers[k].price.toFixed(3)}</span></div>`).join("")}
+    <div class="t-cap"><span>Bars start at ${lo.toFixed(2)} · S&amp;P 500 data © S&amp;P Dow Jones Indices via FRED; only aggregate results are shown</span></div>`;
+}
+
+function ctaVisual(vis) {
+  vis.innerHTML = `<div class="t-ctas">
+    <a class="t-cta" href="index.html#play"><b>Hedge it yourself</b><span>Decide each day how many shares to hold, then see how you did against the three hedgers.</span><span class="arr" aria-hidden="true">→</span></a>
+    <a class="t-cta" href="index.html#lab"><b>Change the market</b><span>Pick the market, volatility and cost; your browser re-runs every hedger on thousands of paths.</span><span class="arr" aria-hidden="true">→</span></a>
+    <a class="t-cta" href="index.html#findings"><b>Read the full study</b><span>Every result with its confidence interval, the method, and where it fails.</span><span class="arr" aria-hidden="true">→</span></a>
+  </div>`;
+}
+
+// ---------- glossary popover ----------
+function bindTerms(root) {
+  const pop = $("t-def");
+  const show = (el) => {
+    const [h, txt] = DEF[el.dataset.def];
+    pop.innerHTML = `<b>${h}</b>${txt}`; pop.hidden = false;
+    const r = el.getBoundingClientRect(), w = Math.min(320, innerWidth - 32);
+    pop.style.width = w + "px";
+    pop.style.left = Math.max(16, Math.min(innerWidth - w - 16, r.left + r.width / 2 - w / 2)) + "px";
+    const top = r.bottom + 10;
+    pop.style.top = (top + pop.offsetHeight > innerHeight - 8 ? r.top - pop.offsetHeight - 10 : top) + "px";
+  };
+  root.querySelectorAll(".term").forEach((el) => {
+    el.addEventListener("mouseenter", () => show(el));
+    el.addEventListener("focus", () => show(el));
+    el.addEventListener("click", (e) => { e.stopPropagation(); if (pop.hidden) show(el); });
+    el.addEventListener("mouseleave", () => (pop.hidden = true));
+    el.addEventListener("blur", () => (pop.hidden = true));
+  });
+}
+document.addEventListener("click", () => ($("t-def").hidden = true));
+
+// ---------- navigation ----------
+function go(d) {
+  if (d > 0 && cur === slides.length - 1) { location.href = "index.html#lab"; return; }
+  if (cur + d < 0 || cur + d >= slides.length) return;
+  render(cur + d, d);
+  $("t-stage").focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+}
+function bindNav() {
+  $("t-prev").addEventListener("click", () => go(-1));
+  $("t-next").addEventListener("click", () => go(1));
+  $("t-steps").innerHTML = chapters().map((s, k) => `<button type="button" title="${k + 1}. ${s.chap}" aria-label="Chapter ${k + 1}: ${s.chap}"></button>`).join("");
+  $("t-steps").querySelectorAll("button").forEach((b, k) => b.addEventListener("click", () => render(k + 1, Math.sign(k + 1 - cur))));
+  addEventListener("keydown", (e) => {
+    if (e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); go(1); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); go(-1); }
+    else if (e.key === "Escape") location.href = "index.html";
+    else if (e.key === "Home") render(0, -1);
+    else if (e.key === "End") render(slides.length - 1, 1);
+  });
+  let sx = null, sy = null;
+  $("t-stage").addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  $("t-stage").addEventListener("touchend", (e) => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy) && !e.target.closest("canvas")) go(dx < 0 ? 1 : -1);
+    sx = null;
+  });
+  addEventListener("hashchange", () => { const k = slides.findIndex((s) => `#${s.id}` === location.hash); if (k >= 0 && k !== cur) render(k, Math.sign(k - cur)); });
+  let rt = null, lastW = innerWidth, lastH = innerHeight;
+  addEventListener("resize", () => {
+    if (innerWidth === lastW && Math.abs(innerHeight - lastH) < 80) return; // ignore mobile URL-bar jitter
+    lastW = innerWidth; lastH = innerHeight;
+    clearTimeout(rt); rt = setTimeout(() => drawVisual(slides[cur], false), 150);
+  });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => drawVisual(slides[cur], false));
+}
+
+async function start() {
+  const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  [R, nets, RD, A] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/realdata.json"), opt("data/advanced.json")]);
+  story = buildStory();
+  slides = SLIDES.filter((s) => !s.when || s.when());
+  bindNav();
+  const k = slides.findIndex((s) => `#${s.id}` === location.hash);
+  render(k >= 0 ? k : 0);
+}
+start().catch((e) => { $("t-stage").innerHTML = `<p class="t-loading">The tour could not load: ${e.message}</p>`; });

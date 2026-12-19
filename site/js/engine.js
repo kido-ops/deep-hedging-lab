@@ -8,8 +8,14 @@
 export const S0 = 100, STRIKE = 100, N_STEPS = 30, DT = 1 / 250, MATURITY = N_STEPS * DT;
 export const JUMP_RATE = 8, JUMP_MEAN = -0.02, JUMP_STD = 0.04;
 export const JUMP_VAR = JUMP_RATE * (JUMP_MEAN ** 2 + JUMP_STD ** 2);
-export const HESTON = { kappa: 1.5, xi: 0.5, rho: -0.7 };
+export const HESTON = { kappa: 5.07, xi: 0.48, rho: -0.767 }; // Ait-Sahalia & Kimmel (2007), S&P 500
 export const COST_SCALE = 0.003, RISK_AVERSION = 1, ES_LEVEL = 0.05;
+export const RV_LAMBDA = 0.9, RV_CLIP = 1.5, SHIFT_MAX = 0.5;
+// Claims the dealer is short: sum of weight * (S_T - K)^+ (mirrors dhlab.markets.PRODUCTS)
+export const PRODUCTS = {
+  call: [[100, 1]],
+  spread: [[100, 1], [105, -1]],
+};
 
 // ---------- random numbers ----------
 export function rng(seed) {
@@ -97,19 +103,32 @@ export const npdf = (x) => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
 export const d1 = (lm, tau, vol) => (lm + 0.5 * vol * vol * tau) / (vol * Math.sqrt(tau));
 export const bsDelta = (lm, tau, vol) => ncdf(d1(lm, tau, vol));
 export const bsGamma = (lm, tau, vol) => npdf(d1(lm, tau, vol)) / (STRIKE * Math.exp(lm) * vol * Math.sqrt(tau));
-export function bsPrice(vol, tau = MATURITY) {
-  const a = d1(0, tau, vol), b = a - vol * Math.sqrt(tau);
-  return S0 * ncdf(a) - STRIKE * ncdf(b);
+// Greeks of a multi-leg claim; lm is always log(S / 100) and each leg is re-centred on its strike.
+export function claimDelta(legs, lm, tau, vol) {
+  let d = 0; for (const [k, w] of legs) d += w * bsDelta(lm + Math.log(STRIKE / k), tau, vol); return d;
+}
+export function claimGamma(legs, lm, tau, vol) {
+  let g = 0;
+  for (const [k, w] of legs) { const l = lm + Math.log(STRIKE / k); g += (w * npdf(d1(l, tau, vol))) / (STRIKE * Math.exp(lm) * vol * Math.sqrt(tau)); }
+  return g;
+}
+export function claimPayoff(legs, s) { let p = 0; for (const [k, w] of legs) p += w * Math.max(s - k, 0); return p; }
+export function bsPrice(vol, tau = MATURITY, legs = PRODUCTS.call) {
+  let p = 0;
+  for (const [k, w] of legs) { const a = (Math.log(S0 / k) + 0.5 * vol * vol * tau) / (vol * Math.sqrt(tau)); p += w * (S0 * ncdf(a) - k * ncdf(a - vol * Math.sqrt(tau))); }
+  return p;
 }
 // Leland (1985): delta at an adjusted vol, sigma_L^2 = sigma^2 (1 + sqrt(2/pi) * 2c / (sigma sqrt(dt)))
 export const lelandVol = (vol, cost) => vol * Math.sqrt(1 + (Math.sqrt(2 / Math.PI) * 2 * cost) / (vol * Math.sqrt(DT)));
-export const wwWidth = (lm, tau, vol, cost, a = RISK_AVERSION) =>
-  Math.cbrt((cost * 1.5 * bsGamma(lm, tau, vol) ** 2 * STRIKE * Math.exp(lm)) / a);
+export const wwWidth = (lm, tau, vol, cost, legs = PRODUCTS.call, a = RISK_AVERSION) =>
+  Math.cbrt((cost * 1.5 * claimGamma(legs, lm, tau, vol) ** 2 * STRIKE * Math.exp(lm)) / a);
 
 // ---------- band network ----------
 const softplus = (x) => (x > 20 ? x : Math.log1p(Math.exp(x)));
-export function nnFeatures(lm, tau, vol, cost) {
-  return [lm / (vol * Math.sqrt(tau)), Math.sqrt(tau / MATURITY), vol / 0.2 - 1, Math.sqrt(Math.max(cost, 0) / COST_SCALE)];
+export function nnFeatures(lm, tau, vol, cost, rv) {
+  const f = [lm / (vol * Math.sqrt(tau)), Math.sqrt(tau / MATURITY), vol / 0.2 - 1, Math.sqrt(Math.max(cost, 0) / COST_SCALE)];
+  if (rv !== undefined) f.push(Math.min(Math.max(Math.log(rv / vol), -RV_CLIP), RV_CLIP));
+  return f;
 }
 export function mlp(net, x) {
   let h = x;
@@ -124,35 +143,62 @@ export function mlp(net, x) {
   });
   return h;
 }
-export function nnBand(net, lm, tau, vol, cost) {
-  const d = bsDelta(lm, tau, vol), o = mlp(net, nnFeatures(lm, tau, vol, cost));
-  return [d - softplus(o[0]), d + softplus(o[1])];
+// net: { layers, use_rv, shift, product }. rv defaults to the quote (no history yet).
+export function nnBand(net, lm, tau, vol, cost, rv = vol) {
+  const legs = PRODUCTS[net.product || "call"];
+  const o = mlp(net, nnFeatures(lm, tau, vol, cost, net.use_rv ? rv : undefined));
+  const c = claimDelta(legs, lm, tau, vol) + (net.shift ? SHIFT_MAX * Math.tanh(o[2]) : 0);
+  return [c - softplus(o[0]), c + softplus(o[1])];
+}
+
+// ---------- distilled rule (dhlab.distill): six numbers per market model ----------
+// upper = delta + exp(u0) W^u1 e^(u2 z), lower = delta - exp(l0) W^l1 e^(l2 z),
+// W = Whalley-Wilmott half-width, z = log(S/K) / (vol sqrt(tau)).
+export function ruleBand(rule, lm, tau, vol, cost) {
+  const d = bsDelta(lm, tau, vol);
+  if (!(cost > 0)) return [d, d];
+  const lw = Math.log(Math.max(wwWidth(lm, tau, vol, cost), 1e-12)), z = lm / (vol * Math.sqrt(tau));
+  const [u0, u1, u2] = rule.up, [l0, l1, l2] = rule.lo;
+  return [d - Math.exp(l0 + l1 * lw + l2 * z), d + Math.exp(u0 + u1 * lw + u2 * z)];
 }
 
 // ---------- hedgers ----------
 const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
+// Each factory takes the claim's legs and returns policy(lm, tau, vol, cost, prev, rv) -> shares.
 export const HEDGERS = {
   naked: () => () => 0,
-  delta: () => (lm, tau, vol) => bsDelta(lm, tau, vol),
-  leland: () => (lm, tau, vol, cost) => bsDelta(lm, tau, lelandVol(vol, cost)),
-  ww: () => (lm, tau, vol, cost, prev) => { const d = bsDelta(lm, tau, vol), w = wwWidth(lm, tau, vol, cost); return clamp(prev, d - w, d + w); },
-  nn: (net) => (lm, tau, vol, cost, prev) => { const [lo, hi] = nnBand(net, lm, tau, vol, cost); return clamp(prev, lo, hi); },
+  delta: (legs = PRODUCTS.call) => (lm, tau, vol) => claimDelta(legs, lm, tau, vol),
+  leland: (legs = PRODUCTS.call) => (lm, tau, vol, cost) => claimDelta(legs, lm, tau, lelandVol(vol, cost)),
+  ww: (legs = PRODUCTS.call, scale = 1) => (lm, tau, vol, cost, prev) => {
+    const d = claimDelta(legs, lm, tau, vol), w = scale * wwWidth(lm, tau, vol, cost, legs);
+    return clamp(prev, d - w, d + w);
+  },
+  nn: (net) => (lm, tau, vol, cost, prev, rv) => { const [lo, hi] = nnBand(net, lm, tau, vol, cost, rv); return clamp(prev, lo, hi); },
+  rule: (rule) => (lm, tau, vol, cost, prev) => { const [lo, hi] = ruleBand(rule, lm, tau, vol, cost); return clamp(prev, lo, hi); },
 };
 
+// Running EWMA realised vol of one path up to day t, started at the quote (as dhlab.hedgers.rollout).
+export function realisedVol(path, t, quote, offset = 0) {
+  let v2 = quote * quote;
+  for (let k = 1; k <= t; k++) { const r = Math.log(path[offset + k] / path[offset + k - 1]); v2 = RV_LAMBDA * v2 + (1 - RV_LAMBDA) * (r * r) / DT; }
+  return Math.sqrt(v2);
+}
+
 // Positions (n x (N_STEPS+1)) and terminal P&L for one hedger on given paths.
-export function runHedger(policy, spot, n, volBelief, cost) {
+export function runHedger(policy, spot, n, volBelief, cost, legs = PRODUCTS.call) {
   const T = N_STEPS + 1, unit = new Float64Array(n * T), pl = new Float64Array(n), turnover = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    let prev = 0, gain = 0, c = 0, tv = 0;
+    let prev = 0, gain = 0, c = 0, tv = 0, v2 = volBelief * volBelief;
     for (let t = 0; t < N_STEPS; t++) {
       const s = spot[i * T + t], lm = Math.log(s / STRIKE), tau = (N_STEPS - t) * DT;
-      const u = policy(lm, tau, volBelief, cost, prev);
+      if (t > 0) { const r = Math.log(s / spot[i * T + t - 1]); v2 = RV_LAMBDA * v2 + (1 - RV_LAMBDA) * (r * r) / DT; }
+      const u = policy(lm, tau, volBelief, cost, prev, Math.sqrt(v2));
       c += cost * Math.abs(u - prev) * s; tv += Math.abs(u - prev);
       gain += u * (spot[i * T + t + 1] - s);
       unit[i * T + t] = u; prev = u;
     }
     unit[i * T + N_STEPS] = prev;
-    pl[i] = gain - c - Math.max(spot[i * T + N_STEPS] - STRIKE, 0);
+    pl[i] = gain - c - claimPayoff(legs, spot[i * T + N_STEPS]);
     turnover[i] = tv;
   }
   return { unit, pl, turnover };

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dhlab"
+version = "0.1.0"
+description = "Deep Hedging Lab: neural vs Black-Scholes vs Whalley-Wilmott hedging under costs, jumps and stochastic vol, built on pfhedge"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["pfhedge==0.23.0", "torch>=2.1", "numpy>=1.26,<2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

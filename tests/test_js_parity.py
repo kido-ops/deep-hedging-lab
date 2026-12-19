@@ -1,0 +1,83 @@
+"""The browser engine (site/js/engine.js) must agree with the Python study."""
+import json
+import math
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import torch
+
+from dhlab.export import net_to_dict
+from dhlab.hedgers import BandNet, BSDelta, WhalleyWilmott, rollout
+from dhlab.markets import MATURITY, MODELS, Market
+from dhlab.metrics import hedge_pl, summarize
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE = (ROOT / "site" / "js" / "engine.js").as_uri()
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+
+
+def run_node(script: str, payload: dict) -> dict:
+    code = f"import * as E from '{ENGINE}';\nconst P = {json.dumps(payload)};\n{script}"
+    out = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_exported_band_matches_torch():
+    torch.manual_seed(1)
+    net = BandNet()
+    with torch.no_grad():  # make the outputs non-trivial
+        for p in net.parameters():
+            p.add_(0.3 * torch.randn_like(p))
+    lm = torch.linspace(-0.15, 0.15, 13).double()
+    tau = torch.linspace(0.004, MATURITY, 13).double()
+    vol = torch.linspace(0.15, 0.35, 13).double()
+    cost = torch.linspace(0.0, 0.003, 13).double()
+    with torch.no_grad():
+        lo, hi = net.double().band(lm, tau, vol, cost)
+    js = run_node(
+        "console.log(JSON.stringify(P.x.map(([a,b,c,d]) => E.nnBand(P.net, a, b, c, d))));",
+        {"net": net_to_dict(net.float()), "x": torch.stack([lm, tau, vol, cost], 1).tolist()},
+    )
+    js = torch.tensor(js, dtype=torch.float64)
+    assert torch.allclose(js[:, 0], lo, atol=2e-5)
+    assert torch.allclose(js[:, 1], hi, atol=2e-5)
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_js_simulator_matches_pfhedge_moments(model):
+    n = 40_000
+    js = run_node(
+        """const n = P.n, T = 31, s = E.simulate(P.model, 0.25, n, 11);
+let m = 0, v = 0, q = 0; const r = [];
+for (let i = 0; i < n; i++) { const x = Math.log(s[i*T+30]/100); r.push(x); m += s[i*T+30]; }
+m /= n; const mu = r.reduce((a,b)=>a+b,0)/n; for (const x of r) { v += (x-mu)**2; q += (x-mu)**4; }
+v /= n; q /= n;
+console.log(JSON.stringify({mean: m, vol: Math.sqrt(v/(30/250)), kurt: q/(v*v)}));""",
+        {"n": n, "model": model},
+    )
+    spot = Market(model, 0.25).simulate(n, generator_seed=11)
+    r = (spot[:, -1] / 100).log()
+    py_vol = r.std().item() / math.sqrt(MATURITY)
+    py_kurt = (((r - r.mean()) ** 4).mean() / r.var(unbiased=False) ** 2).item()
+    assert js["mean"] == pytest.approx(spot[:, -1].mean().item(), abs=0.15)
+    assert js["vol"] == pytest.approx(py_vol, rel=0.03)
+    assert js["kurt"] == pytest.approx(py_kurt, rel=0.15)
+
+
+def test_js_hedgers_match_python_metrics():
+    n, cost = 40_000, 0.001
+    js = run_node(
+        """const s = E.simulate('gbm', 0.2, P.n, 5); const out = {};
+for (const k of ['delta','ww']) { const r = E.runHedger(E.HEDGERS[k](), s, P.n, 0.2, P.cost); out[k] = E.summarize(r.pl, r.turnover); }
+console.log(JSON.stringify(out));""",
+        {"n": n, "cost": cost},
+    )
+    spot = Market("gbm", 0.2).simulate(n, generator_seed=5)
+    for name, h in {"delta": BSDelta(), "ww": WhalleyWilmott()}.items():
+        u = rollout(h, spot, 0.2, cost)
+        py = summarize(hedge_pl(spot, u, cost), u, spot, cost)
+        assert js[name]["price"] == pytest.approx(py["price"], rel=0.02)
+        assert js[name]["std"] == pytest.approx(py["std"], rel=0.04)
+        assert js[name]["turnover"] == pytest.approx(py["turnover"], rel=0.02)

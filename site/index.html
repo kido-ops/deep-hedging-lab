@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Hedging Lab</title>
+<meta name="description" content="Neural deep hedging vs Black-Scholes delta vs Whalley-Wilmott under transaction costs, jumps and stochastic volatility, with a misspecification study. Runs live in the browser.">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f5fbf'/%3E%3Cpath d='M5 22 C11 22 12 10 16 10 S21 22 27 22' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="eyebrow">Research note · interactive</div>
+    <h1>Deep Hedging Lab</h1>
+    <p class="lede">A neural hedger, the Black-Scholes delta hedge and the Whalley-Wilmott no-transaction band, compared under transaction costs, jumps and stochastic volatility. Then each one is hedged in the <em>wrong</em> world to see which breaks first.</p>
+    <div class="meta">
+      <span>Built on <a href="https://github.com/pfnet-research/pfhedge">pfhedge</a> (MIT)</span>
+      <span>All data simulated</span>
+      <span>Networks run in your browser</span>
+    </div>
+    <nav class="toc"><a href="#lab">Interactive lab</a><a href="#findings">Findings</a><a href="#method">Method</a><a href="#limits">Limitations</a><a href="#reproduce">Reproduce</a></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="lab">
+    <h2>Interactive lab</h2>
+    <p class="chart-sub" style="font-size:14px;max-width:720px">A dealer sells one 30-day at-the-money call on a stock at 100 and hedges by trading the stock daily. Pick a market, a volatility and a transaction cost. Your browser simulates the paths and runs all three hedgers on the same ones.</p>
+    <div class="lab">
+      <div class="panel controls" aria-label="Simulation controls">
+        <div class="ctl">
+          <div class="lbl">Market model</div>
+          <div class="seg" id="model" role="group" aria-label="Market model">
+            <button data-v="gbm" aria-pressed="true">GBM</button>
+            <button data-v="merton" aria-pressed="false">Jumps</button>
+            <button data-v="heston" aria-pressed="false">Heston</button>
+          </div>
+          <small id="model-desc"></small>
+        </div>
+        <div class="ctl">
+          <label for="vol">Volatility level <output id="vol-out"></output></label>
+          <input type="range" id="vol" min="0.15" max="0.35" step="0.01" value="0.20">
+        </div>
+        <div class="ctl">
+          <label for="cost">Transaction cost <output id="cost-out"></output></label>
+          <input type="range" id="cost" min="0" max="30" step="1" value="10">
+          <small>Proportional cost per trade, in basis points of notional.</small>
+        </div>
+        <div class="ctl">
+          <label for="trained">Network trained on</label>
+          <select id="trained">
+            <option value="same">Same model as the market</option>
+            <option value="gbm">GBM</option>
+            <option value="merton">Merton jumps</option>
+            <option value="heston">Heston</option>
+          </select>
+          <small>Pick a different model to test misspecification.</small>
+        </div>
+        <div class="ctl">
+          <div class="lbl">Hedgers' vol input</div>
+          <div class="seg" id="belief" role="group" aria-label="Volatility input">
+            <button data-v="true" aria-pressed="true">True vol</button>
+            <button data-v="fixed" aria-pressed="false">Stuck at 20%</button>
+          </div>
+          <small>"Stuck at 20%" means every hedger uses the wrong vol when the slider is not at 20%.</small>
+        </div>
+        <div class="ctl">
+          <label for="paths">Paths <output id="paths-out"></output></label>
+          <input type="range" id="paths" min="1000" max="20000" step="1000" value="5000">
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="resample">New random paths</button>
+          <button class="btn" id="newpath">Show another path</button>
+        </div>
+        <div class="status" id="status" aria-live="polite">loading…</div>
+      </div>
+
+      <div class="outputs">
+        <div class="panel">
+          <p class="chart-title">Result on these paths</p>
+          <p class="chart-sub">Price = entropic indifference price (risk aversion 1): the premium that makes selling the option acceptable. Lower is better for the dealer. CVaR 95 = average loss in the worst 5% of paths.</p>
+          <div class="scroll"><table id="metrics"></table></div>
+        </div>
+        <div class="panel">
+          <p class="chart-title">P&amp;L distribution</p>
+          <p class="chart-sub">Terminal P&amp;L of the hedged short call, before the premium is received.</p>
+          <canvas id="hist" role="img" aria-label="P&L histogram of the three hedgers"></canvas>
+          <div class="legend" id="hist-legend"></div>
+        </div>
+        <div class="charts2">
+          <div class="panel">
+            <p class="chart-title">One sample path</p>
+            <p class="chart-sub">Stock price; dashed line = strike.</p>
+            <canvas id="spot" role="img" aria-label="Sample stock price path"></canvas>
+          </div>
+          <div class="panel">
+            <p class="chart-title">Position held on that path</p>
+            <p class="chart-sub">Shares held. Shaded areas: network band (teal), WW band (amber).</p>
+            <canvas id="pos" role="img" aria-label="Hedge positions on the sample path"></canvas>
+            <div class="legend" id="pos-legend"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <article class="note" id="findings">
+    <h2>Findings</h2>
+    <div id="note-body"><p class="status">Loading study results…</p></div>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    Deep Hedging Lab. Hedging engine: <a href="https://github.com/pfnet-research/pfhedge">pfhedge</a> by Preferred Networks (MIT license); study, networks and this site are our own layer on top. All numbers come from simulated paths, with no market data.
+  </div>
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

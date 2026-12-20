@@ -22,6 +22,7 @@ from .markets import CALL, DT, MATURITY, N_STEPS, STRIKE, Product
 COST_SCALE = 0.003  # upper end of the cost range used in training (30 bps)
 RV_LAMBDA = 0.9  # EWMA weight of the running realised variance (half-life ~6.6 days)
 RV_CLIP = 1.5  # |log(rv / quoted vol)| is clipped to this in the network input
+RULE_EXP_MAX = 2.0  # cap on the exponent of the closed-form rules' band edges
 SHIFT_MAX = 0.5  # largest shift of the band centre away from the BS delta, in shares
 
 
@@ -241,8 +242,10 @@ class DistilledBand(Hedger):
         spot = STRIKE * log_moneyness.exp()
         w = ww_width(product_gamma(self.product, log_moneyness, tau, vol), spot, cost).clamp(min=1e-12)
         z = log_moneyness / (vol * tau.sqrt())
-        up = (self.up[0] + self.up[1] * w.log() + self.up[2] * z).exp()
-        lo = (self.lo[0] + self.lo[1] * w.log() + self.lo[2] * z).exp()
+        # the exponent is capped so a state far outside training (a crash path under rough vol) cannot
+        # overflow: e^2 = 7.4 shares is wider than any position a call hedge can need
+        up = (self.up[0] + self.up[1] * w.log() + self.up[2] * z).clamp(max=RULE_EXP_MAX).exp()
+        lo = (self.lo[0] + self.lo[1] * w.log() + self.lo[2] * z).clamp(max=RULE_EXP_MAX).exp()
         zero = cost <= 0  # no cost, no band: the rule collapses to delta like the network
         return torch.where(zero, delta, delta - lo), torch.where(zero, delta, delta + up)
 
@@ -269,6 +272,66 @@ class DeepHedgeNet(Hedger):
     def step(self, log_moneyness, tau, vol, cost, prev, rv=None):
         x = torch.cat([nn_features(log_moneyness, tau, vol, cost), prev.unsqueeze(-1)], dim=-1)
         return self.mlp(x).squeeze(-1)
+
+
+class GRUBand(Hedger):
+    """A no-transaction band network with memory. A GRU cell reads, every date, the latest
+    log return (in units of the quoted vol) and the usual four inputs, and the band edges are
+    read off its hidden state together with those inputs. Unlike BandNet, which sees only the
+    current state (plus an EWMA of realised vol in the +RV variant), it can learn its own
+    summary of the whole path: the information a non-Markovian market such as rough Bergomi
+    hides in the past. The rollout calls ``reset`` before the first date."""
+
+    name = "gru"
+
+    def __init__(self, hidden: int = 16, n_layers: int = 3, n_units: int = 32, product: Product = CALL) -> None:
+        super().__init__(product)
+        self.cell = nn.GRUCell(5, hidden)
+        self.head = MultiLayerPerceptron(4 + hidden, 2, n_layers=n_layers, n_units=n_units)
+        with torch.no_grad():
+            last = [m for m in self.head.modules() if isinstance(m, nn.Linear)][-1]
+            last.weight.mul_(0.1)
+            last.bias.fill_(-3.0)
+        self.h = self.last_lm = None
+        self.dt = DT
+
+    def reset(self, n: int, dtype=torch.float32, dt: float = DT) -> None:
+        self.h = torch.zeros(n, self.cell.hidden_size, dtype=dtype)
+        self.last_lm, self.dt = None, dt
+
+    def band(self, log_moneyness, tau, vol, cost, rv=None):
+        if self.h is None or self.h.size(0) != log_moneyness.size(0):
+            self.reset(log_moneyness.size(0), log_moneyness.dtype)
+        ret = torch.zeros_like(log_moneyness) if self.last_lm is None else log_moneyness - self.last_lm
+        self.last_lm = log_moneyness
+        feats = nn_features(log_moneyness, tau, vol, cost)
+        self.h = self.cell(torch.cat([(ret / (vol * math.sqrt(self.dt))).clamp(-8, 8).unsqueeze(-1), feats], -1), self.h)
+        out = self.head(torch.cat([feats, self.h], -1))
+        delta = product_delta(self.product, log_moneyness, tau, vol)
+        return delta - F.softplus(out[..., 0]), delta + F.softplus(out[..., 1])
+
+    def step(self, log_moneyness, tau, vol, cost, prev, rv=None):
+        lower, upper = self.band(log_moneyness, tau, vol, cost)
+        return clamp(prev, lower, upper)
+
+
+class EnsembleBand(Hedger):
+    """Several trained band networks played as one policy: the band edges are the average
+    of the members' edges (members must be stateless BandNets)."""
+
+    name = "ensemble"
+
+    def __init__(self, members) -> None:
+        super().__init__(members[0].product)
+        self.members = nn.ModuleList(members)
+
+    def band(self, log_moneyness, tau, vol, cost, rv=None):
+        los, his = zip(*(m.band(log_moneyness, tau, vol, cost, rv) for m in self.members))
+        return torch.stack(los).mean(0), torch.stack(his).mean(0)
+
+    def step(self, log_moneyness, tau, vol, cost, prev, rv=None):
+        lower, upper = self.band(log_moneyness, tau, vol, cost, rv)
+        return clamp(prev, lower, upper)
 
 
 class TwoBandNet(BandNet):
@@ -422,6 +485,8 @@ def rollout(
     vol_t = torch.as_tensor(vol, dtype=spot.dtype).expand(n)
     cost_t = torch.as_tensor(cost, dtype=spot.dtype).expand(n)
     prev = torch.zeros(n, dtype=spot.dtype)
+    if hasattr(hedger, "reset"):
+        hedger.reset(n, spot.dtype, dt)
     rv2 = vol_t.square()
     units = []
     for t in range(n_steps):

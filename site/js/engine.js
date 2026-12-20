@@ -152,6 +152,7 @@ export function nnBand(net, lm, tau, vol, cost, rv = vol) {
 }
 
 // ---------- distilled rule (dhlab.distill): six numbers per market model ----------
+const RULE_EXP_MAX = 2;  // band at most e^2 = 7.4 shares from delta (mirrors hedgers.RULE_EXP_MAX)
 // upper = delta + exp(u0) W^u1 e^(u2 z), lower = delta - exp(l0) W^l1 e^(l2 z),
 // W = Whalley-Wilmott half-width, z = log(S/K) / (vol sqrt(tau)).
 export function ruleBand(rule, lm, tau, vol, cost) {
@@ -159,7 +160,8 @@ export function ruleBand(rule, lm, tau, vol, cost) {
   if (!(cost > 0)) return [d, d];
   const lw = Math.log(Math.max(wwWidth(lm, tau, vol, cost), 1e-12)), z = lm / (vol * Math.sqrt(tau));
   const [u0, u1, u2] = rule.up, [l0, l1, l2] = rule.lo;
-  return [d - Math.exp(l0 + l1 * lw + l2 * z), d + Math.exp(u0 + u1 * lw + u2 * z)];
+  const e = (x) => Math.exp(Math.min(x, RULE_EXP_MAX));  // far outside the training range the exponent can overflow
+  return [d - e(l0 + l1 * lw + l2 * z), d + e(u0 + u1 * lw + u2 * z)];
 }
 
 // ---------- hedgers ----------

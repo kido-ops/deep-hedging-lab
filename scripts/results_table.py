@@ -180,3 +180,25 @@ if A:
           [[NAME[r["trained"]], NAME[r["model"]], r["n_seeds"], f"{r['ww']:.3f}", f"{r['mean3']['price']:.3f}" if r["mean3"] else "–",
             f"{r['mean_all']['price']:.3f}", f"{r['seed_sd']:.4f}" if r["seed_sd"] is not None else "–",
             f"{r['seed_range'][0]:.3f}–{r['seed_range'][1]:.3f}", pc(r["share_beating_ww"])] for r in A["seeds"]])
+    if A.get("ensemble"):
+        print("### 8. Ten seeds as one policy (average band edges)\n")
+        table(["Trained", "Tested", "Cost (bp)", "WW", "Mean single", "Best single", "Ensemble of 3", "Ensemble of all", "Ensemble saved vs mean single", "Optimum", "Share of gain: single → ensemble"],
+              [[NAME[r["trained"]], NAME[r["model"]], round(r["cost"] * 1e4), f"{r['ww']:.4f}", f"{r['mean_single']:.4f}", f"{r['best_single']:.4f}",
+                f"{r['ens3']['price']:.4f}", f"{r['ens']['price']:.4f}", saved(r["tests"]["ens_vs_mean_single"], 4),
+                f"{r['optimal']:.4f}" if r.get("optimal") else "–",
+                f"{pc(r['capture']['mean_single'])} → {pc(r['capture']['ens'])}" if r.get("capture") else "–"] for r in A["ensemble"]])
+    if A.get("memory"):
+        print("### 9. Memory under rough volatility (networks trained on rough Bergomi)\n")
+        table(["Cost (bp)", "WW", "WW tuned on rough", "Net mixture", "Band (rough)", "Band +RV (rough)", "GRU band (rough)", "GRU saved vs band", "GRU saved vs +RV"],
+              [[round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("ww", "ww_oracle", "nn_mixture", "nn_rough", "rv_rough", "gru_rough")],
+                saved(r["tests"]["gru_rough_vs_nn_rough"]) if "gru_rough_vs_nn_rough" in r["tests"] else "–",
+                saved(r["tests"]["gru_rough_vs_rv_rough"]) if "gru_rough_vs_rv_rough" in r["tests"] else "–"] for r in A["memory"]])
+    if A.get("symbolic") and A["symbolic"].get("rows"):
+        S = A["symbolic"]
+        print("### 10. Symbolic regression of the band\n")
+        table(["Market", "Edge", "Discovered formula", "R²", "Two-line R²"],
+              [[NAME[m], e, f"`{F['formula_' + e]}`", f"{F['r2_' + e]:.2f}", f"{S['two_line_r2'].get(m, {}).get('r2_' + e, float('nan')):.2f}"]
+               for m, F in S["formulas"].items() for e in ("up", "lo")])
+        table(["Market", "Cost (bp)", "WW", "Two-line (fit)", "Two-line (tuned)", "Discovered (fit)", "Discovered (tuned)", "Network", "Edge kept: two-line → discovered", "Discovered saved vs two-line"],
+              [[NAME[r["model"]], round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("ww", "distilled_reg", "distilled", "symbolic_fit", "symbolic", "nn")],
+                f"{pc(r['recovered']['distilled'])} → {pc(r['recovered']['symbolic'])}", saved(r["tests"]["symbolic_vs_distilled"])] for r in S["rows"]])

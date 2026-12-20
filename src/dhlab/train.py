@@ -16,6 +16,8 @@ One network per (variant, product, market model, seed):
 * variants ``fx`` and ``fx2`` - trained under fixed + quadratic-impact costs: ``fx`` is the
                        usual band network, ``fx2`` the two-band network (TwoBandNet).
 * variant ``vs``     - Heston only: stock plus variance swap, two bands (BandNet2).
+* variant ``gru``    - a band network with a GRU memory of the path (GRUBand); with ``rbergomi``
+                       as the training market, alongside ``base`` and ``rv`` networks trained there.
 * variant ``adv``    - adversarial training: each condition draws four perturbed markets
                        (model, jump rate, vol of vol, true vol vs quote) and the loss is the
                        worst of the four, instead of their average as in the mixture.
@@ -29,7 +31,7 @@ from pathlib import Path
 
 import torch
 
-from .hedgers import COST_SCALE, VS_COST_MULT, BandNet, BandNet2, DeepHedgeNet, TwoBandNet, rollout, rollout2
+from .hedgers import COST_SCALE, VS_COST_MULT, BandNet, BandNet2, DeepHedgeNet, GRUBand, TwoBandNet, rollout, rollout2
 from .markets import HESTON_KAPPA, HESTON_XI, HORIZONS, JUMP_RATE, MODELS, PRODUCTS, VOL_RANGE, Market, var_swap_value
 from .metrics import FIXED_COST, IMPACT, cvar, entropic, general_pl, hedge_pl, two_instrument_pl
 
@@ -38,7 +40,7 @@ MODEL_DIR = ROOT / "models"
 MIXTURE = "mixture"  # trained on a random market model per condition
 TRAIN_MODELS = (*MODELS, MIXTURE)
 OBJECTIVES = {"base": ("entropic", 1.0), "a0.5": ("entropic", 0.5), "a2": ("entropic", 2.0), "a5": ("entropic", 5.0), "cvar": ("cvar", None)}
-VARIANTS = ("base", "robust", "rv", "dh", "a0.5", "a2", "a5", "cvar", "fx", "fx2", "vs", "adv")
+VARIANTS = ("base", "robust", "rv", "dh", "a0.5", "a2", "a5", "cvar", "fx", "fx2", "vs", "adv", "gru")
 FX_SMOOTH = 0.01  # training surrogate for the fixed-cost indicator (shares)
 ADV_CANDIDATES = 4
 QUOTE_NOISE = 0.25  # sd of log(quoted vol / true vol) for the robust and rv variants
@@ -50,6 +52,8 @@ def make_net(variant: str = "base", product: str = "call"):
         raise ValueError(f"unknown variant {variant!r}")
     if variant == "dh":
         return DeepHedgeNet(product=PRODUCTS[product])
+    if variant == "gru":
+        return GRUBand(product=PRODUCTS[product])
     if variant == "fx2":
         return TwoBandNet(product=PRODUCTS[product])
     if variant == "vs":
@@ -180,7 +184,7 @@ def load_net(model: str, seed: int, variant: str = "base", product: str = "call"
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--models", nargs="+", default=list(TRAIN_MODELS))
+    p.add_argument("--models", nargs="+", default=list(TRAIN_MODELS), help="also accepts rbergomi")
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     p.add_argument("--steps", type=int, default=2000)
     p.add_argument("--variant", choices=VARIANTS, default="base")

@@ -358,3 +358,37 @@ def test_variance_swap_is_a_martingale_and_starts_at_theta_t():
     p = var_swap_value(var, 1 / 250)
     assert abs(p[0, 0].item() - 0.04 * 30 / 250) < 1e-6
     assert abs(p[:, -1].mean().item() - p[0, 0].item()) < 0.03 * p[0, 0].item()
+
+
+def test_gru_band_resets_between_rollouts_and_is_deterministic():
+    from dhlab.hedgers import GRUBand
+    torch.manual_seed(0)
+    net = GRUBand().eval()
+    spot = Market("gbm").simulate(200, generator_seed=5)
+    with torch.no_grad():
+        a = rollout(net, spot, 0.2, 0.002)
+        b = rollout(net, spot, 0.2, 0.002)
+        c = rollout(net, spot[:50], 0.2, 0.002)
+    assert torch.equal(a, b) and torch.allclose(a[:50], c)
+    assert (a[:, 1:-1] == a[:, :-2]).float().mean() > 0  # some dates hold inside the band
+
+
+def test_ensemble_of_one_equals_the_member():
+    from dhlab.hedgers import EnsembleBand
+    torch.manual_seed(1)
+    net = BandNet().eval()
+    spot = Market("gbm").simulate(300, generator_seed=6)
+    with torch.no_grad():
+        assert torch.allclose(rollout(EnsembleBand([net]), spot, 0.2, 0.002), rollout(net, spot, 0.2, 0.002))
+
+
+def test_symbolic_evaluator_and_infix():
+    from dhlab.symbolic import SymbolicBand, evaluate, infix
+    toks = [{"f": "sub"}, {"x": 0}, {"f": "mul"}, {"c": 0.5}, {"f": "log"}, {"x": 3}]  # W - 0.5 log(V)
+    X = torch.tensor([[-4.0, 0.0, 1.0, 2.0, 0.0]])
+    assert torch.allclose(evaluate(toks, X), torch.tensor([-4.0 - 0.5 * math.log(2.0)]))
+    assert infix(toks) == "W − (0.5 · log(V))"
+    rule = SymbolicBand(toks, toks)
+    spot = Market("gbm").simulate(100, generator_seed=7)
+    u = rollout(rule, spot, 0.2, 0.0)
+    assert torch.allclose(u, rollout(BSDelta(), spot, 0.2, 0.0), atol=1e-6)  # zero cost: delta

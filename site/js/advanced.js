@@ -40,9 +40,10 @@ export function renderAdvanced(host, A) {
   const many = (A.seeds || []).some((r) => r.n_seeds > 3);
   const cap = main.capture.nn, cap10 = many ? main.capture.nn_10 : null;
   host.innerHTML = `
-  <p>The main study asks whether the network beats the classical formulas. These seven studies ask harder questions: how far it is from the best
+  <p>The main study asks whether the network beats the classical formulas. These studies ask harder questions: how far it is from the best
   possible hedge, whether it survives a market and a contract it never saw, costs that are not proportional, a second hedging instrument,
-  training against the worst case, and how much of everything is training luck. Same paths for every hedger, seed means, paired bootstrap intervals,
+  training against the worst case, how much of everything is training luck, whether ten networks beat one, whether memory helps in a market
+  with memory, and whether a computer-chosen formula beats the hand-chosen one. Same paths for every hedger, seed means, paired bootstrap intervals,
   Holm-corrected within each table; ${A.config.n_paths.toLocaleString("en-US")} paths per setting.</p>
 
   <h3 id="adv-optimum">1. How close to the best possible hedge?</h3>
@@ -63,7 +64,9 @@ export function renderAdvanced(host, A) {
   <h3 id="adv-rough">2. A market no network has seen: rough volatility</h3>
   <p>Rough Bergomi (Bayer, Friz and Gatheral 2016) reproduces the very jagged volatility of real index data, with H = 0.1, η = 1.9, ρ = −0.9, simulated
   by the hybrid scheme (Bennedsen, Lunde and Pakkanen 2017). Every network below was trained on GBM, jumps, Heston or a mix of them. The fair classical
-  benchmark is WW tuned on GBM (what a desk would deploy); WW tuned on rough paths themselves is an oracle no one has.</p>
+  benchmark is WW tuned on GBM (what a desk would deploy); WW tuned on rough paths themselves is an "oracle" no one has. It turns out to be a poor one:
+  rough paths have such heavy tails that even 30,000 tuning paths give a noisy estimate of the risk, so the tuned width can lose to the textbook one.
+  The networks need no tuning on the new market at all.</p>
   <div class="scroll"><table id="ta-rough"></table></div>
   <p class="hint" id="ta-rough-note"></p>
 
@@ -98,7 +101,30 @@ export function renderAdvanced(host, A) {
   one training run can differ from another, and whether three is enough.</p>
   <div class="scroll"><table id="ta-seeds"></table></div>
   <canvas id="as-fig"></canvas><div class="legend" id="as-leg"></div>
-  <p class="hint">Each dot is one trained network's price at 10 bp minus Whalley-Wilmott's on the same paths; below the line means cheaper than WW.</p>`;
+  <p class="hint">Each dot is one trained network's price at 10 bp minus Whalley-Wilmott's on the same paths; below the line means cheaper than WW.</p>
+  ${A.ensemble ? `
+  <h3 id="adv-ensemble">8. Ten networks as one</h3>
+  <p>Instead of picking one trained network, play all ten together: the band's edges are the average of the ten networks' edges.
+  Averaging cancels part of each network's idiosyncratic error, the same reason deep ensembles help elsewhere in machine learning (Lakshminarayanan, Pritzel and Blundell 2017).</p>
+  <div class="scroll"><table id="ta-ens"></table></div>
+  <p class="hint" id="ta-ens-note"></p>` : ""}
+  ${A.memory ? `
+  <h3 id="adv-memory">9. Does memory help in a market with memory?</h3>
+  <p>Rough Bergomi is not Markov: today's volatility depends on the whole past, and the hedger never sees it. Three networks were trained on
+  rough paths themselves with the same budget: the usual band (no memory), the band with an EWMA of realised vol (trained, like every +RV network,
+  with a noisy vol quote), and a band with a <em>GRU</em>, a recurrent cell that reads every daily return and keeps its own summary of the path
+  (in the spirit of Horvath, Teichmann and Žurič 2021).</p>
+  <div class="scroll"><table id="ta-mem"></table></div>
+  <p class="hint" id="ta-mem-note"></p>` : ""}
+  ${A.symbolic && A.symbolic.rows ? `
+  <h3 id="adv-symbolic">10. Letting the computer choose the formula</h3>
+  <p>The two-line rule has a form chosen by hand: log(edge) = a + b·log W + c·z. Here symbolic regression (genetic programming with gplearn)
+  searched over formulas built from + − · / √ log and constants, fitted to the same network on the same states, with a penalty on length.
+  (Koza 1992; Schmidt and Lipson 2009). As with the two-line rule, the discovered formula's constants are then tuned on the hedging goal. Inputs: <b>W</b> = log of the classic band width,
+  <b>z</b> = standardised moneyness, <b>T</b> = √(time left / 30 days), <b>V</b> = vol / 20%, <b>C</b> = log(cost / 10 bp); each edge is delta ± e<sup>formula</sup>.</p>
+  <div class="scroll"><table id="ta-symf"></table></div>
+  <div class="scroll"><table id="ta-sym"></table></div>
+  <p class="hint" id="ta-sym-note"></p>` : ""}`;
 
   const $ = (id) => host.querySelector(id);
   // 1. optimum
@@ -185,6 +211,55 @@ export function renderAdvanced(host, A) {
     legend($("#as-leg"), [{ label: "One trained network (filled: significantly cheaper than WW)", color: C.nn }, { label: "Whalley-Wilmott", color: C.ww }]);
   };
   drawSeeds();
+  // 8. ensemble
+  if (A.ensemble) {
+    $("#ta-ens").innerHTML = `<thead><tr><th>Trained on</th><th>Tested on</th><th>Cost</th><th>WW</th><th>Mean of single networks</th><th>Best single network</th>
+      <th>Ensemble of 3</th><th>Ensemble of ${A.ensemble[0]?.n_seeds ?? 10}</th><th>Ensemble saved vs mean single</th><th>Optimum</th><th>Share of possible gain: single → ensemble</th></tr></thead><tbody>` +
+      A.ensemble.map((r) => `<tr><td>${MODEL[r.trained]}</td><td>${MODEL[r.model]}</td><td>${bp(r.cost)}</td><td class="num">${f(r.ww)}</td>
+        <td class="num">${f(r.mean_single)}</td><td class="num">${f(r.best_single)}</td><td class="num">${f(r.ens3.price)}</td><td class="num best">${f(r.ens.price)}</td>
+        ${testCell(r, "ens_vs_mean_single")}<td class="num">${f(r.optimal)}</td>
+        <td class="num">${r.capture ? `${pct(r.capture.mean_single)} → ${pct(r.capture.ens)}` : "–"}</td></tr>`).join("") + "</tbody>";
+    const g = A.ensemble.filter((r) => r.capture);
+    if (g.length) $("#ta-ens-note").textContent = `Under GBM the ensemble's share of the possible improvement ranges ${pct(Math.min(...g.map((r) => r.capture.ens)))}–${pct(Math.max(...g.map((r) => r.capture.ens)))}, `
+      + `against ${pct(Math.min(...g.map((r) => r.capture.mean_single)))}–${pct(Math.max(...g.map((r) => r.capture.mean_single)))} for a single network on average.`;
+  }
+  // 9. memory
+  if (A.memory) {
+    Object.assign(N, { nn_rough: "Band, trained on rough", rv_rough: "Band +RV, trained on rough", gru_rough: "GRU band, trained on rough" });
+    tbl($("#ta-mem"), { head: "<th>Cost</th>", list: A.memory, cells: (r) => `<td>${bp(r.cost)}</td>` },
+      ["ww", "ww_oracle", "nn_mixture", "nn_heston", "nn_rough", "rv_rough", "gru_rough"],
+      [{ h: "GRU saved vs no-memory band", cell: (r) => testCell(r, "gru_rough_vs_nn_rough") }, { h: "GRU saved vs +RV band", cell: (r) => testCell(r, "gru_rough_vs_rv_rough") }]);
+    const m10 = A.memory.find((r) => r.cost === A.config.main_cost);
+    if (m10 && m10.tests.gru_rough_vs_nn_rough) {
+      const s = saved(m10.tests.gru_rough_vs_nn_rough);
+      $("#ta-mem-note").textContent = s.good ? `At 10 bp memory pays: the GRU band is significantly cheaper than the same band without memory, by ${f(s.v)}.`
+        : s.bad ? `At 10 bp the GRU band is significantly dearer than the band without memory: memory did not pay at this training budget.`
+          : `The GRU band is cheaper than the band without memory at every cost, but not significantly.`;
+      const s2 = m10.tests.gru_rough_vs_rv_rough && saved(m10.tests.gru_rough_vs_rv_rough);
+      if (s2 && s2.bad) $("#ta-mem-note").textContent += ` And the plain band fed an EWMA of realised vol is significantly cheaper than the GRU, by ${f(-s2.v)}: `
+        + `a hand-picked summary of the past beat a learned one at this training budget (2,000 steps, the same for all three).`;
+    }
+  }
+  // 10. symbolic
+  if (A.symbolic && A.symbolic.rows) {
+    const S = A.symbolic;
+    $("#ta-symf").innerHTML = `<thead><tr><th>Market</th><th>Edge</th><th style="text-align:left">Discovered formula (before tuning)</th><th>Fit R²</th><th>Two-line rule's R²</th><th>Size</th></tr></thead><tbody>` +
+      Object.entries(S.formulas).flatMap(([m, F]) => ["up", "lo"].map((e, i) => `<tr${i === 0 ? ' class="grp"' : ""}><td>${i === 0 ? MODEL[m] : ""}</td><td>${e === "up" ? "upper" : "lower"}</td>
+        <td style="text-align:left"><code>${F[`formula_${e}`]}</code></td><td class="num">${f(F[`r2_${e}`], 2)}</td><td class="num">${f(S.two_line_r2[m]?.[`r2_${e}`], 2)}</td><td class="num">${F[`size_${e}`]}</td></tr>`)).join("") + "</tbody>";
+    Object.assign(N, { distilled_reg: "Two-line rule, fitted only", symbolic_fit: "Discovered formula, fitted only", symbolic: "Discovered formula, tuned" });
+    tbl($("#ta-sym"), { head: "<th>Market</th><th>Cost</th>", list: S.rows, cells: (r) => `<td>${MODEL[r.model]}</td><td>${bp(r.cost)}</td>` },
+      ["ww", "distilled_reg", "distilled", "symbolic_fit", "symbolic", "nn", "optimal"],
+      [{ h: "Share of network's edge: two-line → discovered", cell: (r) => `<td class="num">${pct(r.recovered.distilled)} → ${pct(r.recovered.symbolic)}</td>` },
+        { h: "Discovered saved vs two-line rule", cell: (r) => testCell(r, "symbolic_vs_distilled") }]);
+    const price = (r, k) => r.hedgers[k]?.price;
+    const fitWins = S.rows.filter((r) => price(r, "symbolic_fit") < price(r, "distilled_reg")).length;
+    const tunedWins = S.rows.filter((r) => price(r, "symbolic") < price(r, "distilled")).length;
+    $("#ta-sym-note").textContent = `Straight from the fit, the discovered formula is the better hedger in ${fitWins} of ${S.rows.length} settings: a freer form copies the network more faithfully. `
+      + `After both are tuned on the hedging goal it wins in ${tunedWins} of ${S.rows.length}: the fixed two-line form has few constants that tune cleanly, while the discovered formula's constants interact `
+      + `and its tuning is noisier (under jumps it even got worse). sqrt and log act on absolute values, as in gplearn's protected operators.`;
+  }
+  for (const [id, name] of [["ta-ens", "ensemble"], ["ta-mem", "memory"], ["ta-symf", "symbolic-formulas"], ["ta-sym", "symbolic-rule"]])
+    if ($(`#${id}`)) attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);
   for (const [id, name] of [["ta-opt", "optimum"], ["ta-rough", "rough-vol"], ["ta-dig", "digital"], ["ta-fx", "fixed-costs"], ["ta-two", "two-instruments"], ["ta-adv", "adversarial"], ["ta-seeds", "seeds"]])
     attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);
 }

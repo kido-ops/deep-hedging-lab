@@ -1,0 +1,10 @@
+# memory study: trained on rough Bergomi
+gru call rbergomi 0
+base call rbergomi 0
+rv call rbergomi 0
+gru call rbergomi 1
+base call rbergomi 1
+rv call rbergomi 1
+gru call rbergomi 2
+base call rbergomi 2
+rv call rbergomi 2

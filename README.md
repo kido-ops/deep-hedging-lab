@@ -29,7 +29,32 @@ API at run time, keeps them in memory, and writes only aggregate hedging statist
 ## Results
 
 <!-- results:start -->
-(filled in from `results/results.md` after the study runs)
+Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths, means over three training seeds, paired bootstrap
+95% CIs, Holm-corrected. The full tables are in [results/results.md](results/results.md).
+
+| At 10 bp, vol 20% | BS delta | WW | WW tuned | Deep hedger | Band net | Net saved vs tuned WW |
+|---|---:|---:|---:|---:|---:|---:|
+| GBM | 3.099 | 3.085 | 3.051 | 3.052 | **3.044** | +0.007 [+0.006, +0.008] |
+| Heston | 3.165 | 3.130 | 3.110 | 3.069 | **3.062** | +0.048 [+0.043, +0.051] |
+| Merton | 7.232 | 6.374 | 6.158 | **3.735** | 3.788 | +2.370 [+0.904, +3.249] |
+
+- **Close to the best possible.** Under GBM, where the exact optimum can be computed by dynamic programming, the band network
+  takes 94–99% of the possible improvement over Whalley-Wilmott; WW with a tuned width takes 62–87%. Ten seeds played as one
+  ensemble take 97–100%.
+- **It is the architecture.** The no-transaction band beats a plain deep hedger with the same budget wherever costs matter, except
+  under jumps, where the plain hedger is slightly cheaper.
+- **Most of it fits in a formula.** A six-number closed-form band keeps 82–95% of the network's edge at 10 bp. Symbolic regression
+  finds formulas that fit the network better (per market R² 0.77–0.91, against 0.48–0.77 for the two-line form), but after tuning the hand-chosen two-line form wins
+  in 3 of 4 settings.
+- **The wrong world hurts, a mixed world helps.** Trained under the wrong model a network can lose to WW; trained on a mixture of
+  the three models its worst regret across them is 0.21, the smallest of any network. Under harsher stresses (rough vol, 3× the jumps, 2× the
+  vol of vol, a wrong vol quote) training against the worst case cuts the worst regret from 1.05 to 0.19.
+- **Off-model.** Under rough Bergomi, which no network trained on in the main study, the mixture network is cheaper than WW by
+  0.70 at 10 bp. Networks trained on rough paths: a GRU that reads the whole path beats the band without memory (not
+  significantly), and a plain band fed realised vol beats both.
+- **More instruments, other costs.** With a variance swap, the two-instrument network beats a tuned delta-vega hedge by 0.055 at
+  10 bp; with fixed + impact costs a two-band network beats the tuned classical double band at every cost.
+- **Seeds.** Over ten seeds the seed-to-seed sd of the price is 0.0003–0.009: the conclusions are not initialisation luck.
 <!-- results:end -->
 
 ## Setup
@@ -86,7 +111,7 @@ the same paths at every cost level. Network numbers are means over the three see
 table. The entropic price is split exactly into expected cost + expected hedging loss + aσ²/2 + tail. The sensitivity grid
 uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so intervals use a moving-block bootstrap (blocks of 30).
 
-## Harder questions (`python -m dhlab.advanced` → results/advanced.json)
+## Ten harder questions (`python -m dhlab.advanced` → results/advanced.json)
 
 1. **Exact optimum.** Under GBM the best possible hedge is computable: exponential utility separates the problem from wealth, and
    dynamic programming over (log-moneyness, position) with Gauss-Hermite expectations gives the optimal no-trade band and price
@@ -104,6 +129,11 @@ uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so in
 6. **Adversarial training.** Each condition draws four perturbed markets and trains on the worst; compared with the
    average-case mixture on seven markets, including 3× the jumps, 2× the vol of vol and a 10-point vol shock.
 7. **Seeds.** Ten training seeds for GBM, Heston and the mixture: seed-to-seed spread and whether three are enough.
+8. **Ensemble.** The ten seeds played as one policy, with the band edges averaged, against each seed alone and the exact optimum.
+9. **Memory.** Networks trained on rough Bergomi itself: the usual band, the band with an EWMA of realised vol, and a band with a
+   GRU that reads every daily return (`GRUBand`). Does memory pay where the market is not Markov?
+10. **Symbolic rule.** Genetic programming (gplearn) searches the *form* of the band formula on the same states the two-line rule
+   is fitted to; its constants are then tuned on the hedging goal like the two-line rule's (`symbolic.py` → results/symbolic.json).
 
 ## Repository
 
@@ -118,7 +148,8 @@ src/dhlab/
   study.py       in-model grid (+KMK), frontier, cross-model matrix, wrong-vol sweep, objectives, sensitivity grid, horizons
                  → results/results.json
   optimal.py     exact optimal band and price under GBM by dynamic programming
-  advanced.py    the seven harder questions → results/advanced.json
+  advanced.py    the ten harder questions → results/advanced.json
+  symbolic.py    symbolic regression of the band (gplearn) → results/symbolic.json
   realdata.py    optional: every hedger on real S&P 500 windows (FRED API, in memory) → results/realdata.json (aggregates)
   extensions.py  information study (realised vol) and call spread → results/extensions.json
   export.py      weights → site/data/networks.json (plain JSON)
@@ -133,8 +164,8 @@ results/       results.json, results.md
 ## Reproduce
 
 ```bash
-python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-scripts/reproduce.sh          # 126 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
+python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev,symbolic]'
+scripts/reproduce.sh          # 135 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
 ```
 
 Or step by step: `scripts/train_queue.sh scripts/jobs_all.txt 8`, `python -m dhlab.distill`, `python -m dhlab.study`,
@@ -172,6 +203,7 @@ that the realised-vol, shifted-band, spread and distilled hedgers give the same 
 - Hoggard, Whalley, Wilmott (1994). *Hedging option portfolios in the presence of transaction costs*. Advances in Futures and Options Research 7, 21–35
 - Buehler, Gonon, Teichmann, Wood (2019). *Deep hedging*. Quantitative Finance 19(8), 1271–1291. arXiv:1802.03042
 - Imaki, Imajo, Ito, Minami, Nakagawa (2021). *No-transaction band network: a neural network architecture for efficient deep hedging*. arXiv:2103.01775
+- Schmidt, Lipson (2009). *Distilling free-form natural laws from experimental data*. Science 324(5923), 81–85.
 - Whalley, Wilmott (1997). *An asymptotic analysis of an optimal hedging model for option pricing with transaction costs*. Mathematical Finance 7, 307–324
 - Leland (1985). *Option pricing and replication with transactions costs*. Journal of Finance 40(5), 1283–1301
 - Hodges, Neuberger (1989). *Optimal replication of contingent claims under transaction costs*. Review of Futures Markets
@@ -180,6 +212,8 @@ that the realised-vol, shifted-band, spread and distilled hedgers give the same 
 - Kallsen, Muhle-Karbe (2015). *Option pricing and hedging with small transaction costs*. Mathematical Finance 25(4), 702–723. arXiv:1209.2555
 - Cao, Chen, Hull, Poulos (2021). *Deep hedging of derivatives using reinforcement learning*. J. Financial Data Science 3(1), 10–27. arXiv:2103.16409
 - Horvath, Teichmann, Žurič (2021). *Deep hedging under rough volatility*. Risks 9(7), 138. arXiv:2102.01962
+- Koza (1992). *Genetic Programming*. MIT Press.
+- Lakshminarayanan, Pritzel, Blundell (2017). *Simple and scalable predictive uncertainty estimation using deep ensembles*. NeurIPS 30. arXiv:1612.01474
 - Lütkebohmert, Schmidt, Sester (2022). *Robust deep hedging*. Quantitative Finance 22(8), 1465–1480. arXiv:2106.10024
 - He, Sutter, Gonon (2025). *Distributional adversarial attacks and training in deep hedging*. NeurIPS 2025. arXiv:2508.14757
 - Ruf, Wang (2020). *Neural networks for option pricing and hedging: a literature review*. J. Computational Finance. arXiv:1911.05620

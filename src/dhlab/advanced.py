@@ -14,6 +14,11 @@ Holm-adjusted tests within each table.
 5. two_instr   - Heston with a variance swap as a second hedging instrument (Buehler et al. 2019).
 6. adversarial - worst-of-four training against the average-case mixture, on stressed markets.
 7. seeds       - ten training seeds instead of three: how much is initialisation luck?
+8. memory      - networks trained on rough Bergomi itself: no memory, an EWMA of realised vol,
+                 or a GRU that reads the whole path. Does memory pay where the market is not Markov?
+9. ensemble    - the ten seeds played as one policy (average band edges) against each seed alone.
+10. symbolic   - a formula whose form was found by symbolic regression (dhlab.symbolic) against
+                 the fixed-form two-line rule, the network and the exact optimum.
 """
 from __future__ import annotations
 
@@ -25,8 +30,8 @@ from functools import lru_cache
 import torch
 
 from .distill import load_rules
-from .hedgers import (VS_COST_MULT, BSDelta, DeltaVega, DoubleBand, KMKBand, Leland, NoHedge, WhalleyWilmott, rollout,
-                      rollout2)
+from .hedgers import (VS_COST_MULT, BSDelta, DeltaVega, DoubleBand, EnsembleBand, KMKBand, Leland, NoHedge, WhalleyWilmott,
+                      rollout, rollout2)
 from .markets import DIGITAL, HESTON_KAPPA, HESTON_RHO, HESTON_XI, JUMP_RATE, MODELS, Market, var_swap_value
 from .metrics import FIXED_COST, IMPACT, Boot, cvar, entropic, general_pl, holm, trade_costs, turnover, two_instrument_pl
 from .optimal import OptimalBand, solve
@@ -340,8 +345,120 @@ def seeds(n_paths: int, n_boot: int) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- 8. memory under rough volatility
+def memory(n_paths: int, n_boot: int) -> dict:
+    out, fam = [], []
+    spot = Market("rbergomi", 0.2).simulate(n_paths, generator_seed=20_060)
+    own = {"nn_rough": nets("rbergomi"), "rv_rough": nets("rbergomi", "rv"), "gru_rough": nets("rbergomi", "gru")}
+    ref = {"nn_heston": nets("heston"), "nn_mixture": nets(MIXTURE)}
+    for cost in COSTS:
+        hedgers = {"ww": WhalleyWilmott(), "ww_oracle": WhalleyWilmott(scale=oracle_scale("rbergomi", cost)),
+                   **{k: v for d in (*own.values(), *ref.values()) for k, v in d.items()}}
+        pl, cp, un = play(hedgers, spot, 0.2, cost)
+        boot = Boot(pl, n_boot=n_boot, seed=208)
+        groups = {"ww": ["ww"], "ww_oracle": ["ww_oracle"]} | {k: list(v) for k, v in (own | ref).items()}
+        row = {"cost": cost, "hedgers": table(pl, cp, un, boot, groups), "tests": {}}
+        for a, b in (("gru_rough", "nn_rough"), ("gru_rough", "rv_rough"), ("rv_rough", "nn_rough"), ("gru_rough", "ww_oracle"), ("nn_rough", "nn_mixture")):
+            if groups.get(a) and groups.get(b):
+                row["tests"][f"{a}_vs_{b}"] = test(boot, groups[a], groups[b], family=fam)
+        out.append(row)
+        h = row["hedgers"]
+        print(f"memory c={cost}: " + " ".join(f"{k} {v['price']:.3f}" for k, v in h.items()), flush=True)
+    holm(fam)
+    return out
+
+
+# ---------------------------------------------------------------- 9. ensemble of seeds
+def ensemble(n_paths: int, n_boot: int) -> dict:
+    out = []
+    cases = [("gbm", "gbm", c) for c in OPT_COSTS] + [("heston", "heston", MAIN_COST), (MIXTURE, "merton", MAIN_COST), (MIXTURE, "heston", MAIN_COST)]
+    sols = {}
+    for ci, (trained, model, cost) in enumerate(cases):
+        members = nets(trained, seeds=ALL_SEEDS)
+        if len(members) < 2:
+            continue
+        keys = list(members)
+        k3 = [k for k in keys if int(k.rsplit("_s", 1)[1]) in SEEDS]
+        spot = Market(model, 0.2).simulate(n_paths, generator_seed=20_001 if model == "gbm" else 20_070 + ci)
+        hedgers = {"ww": WhalleyWilmott(), "ens": EnsembleBand([members[k] for k in keys]),
+                   "ens3": EnsembleBand([members[k] for k in k3]), **members}
+        if model == "gbm":
+            sols.setdefault(cost, solve(cost))
+            hedgers["optimal"] = OptimalBand(sols[cost])
+        pl, cp, un = play(hedgers, spot, 0.2, cost)
+        boot = Boot(pl, n_boot=n_boot, seed=209 + ci)
+        fam: list = []
+        row = {"trained": trained, "model": model, "cost": cost, "n_seeds": len(keys),
+               "single": [r(entropic(pl[k]).item()) for k in keys], "mean_single": r(boot.value(keys)),
+               "best_single": r(min(entropic(pl[k]).item() for k in keys)), "ww": r(entropic(pl["ww"]).item()),
+               "ens": summarise(pl, cp, un, "ens") | {"price_ci": rl(boot.ci("ens"))},
+               "ens3": summarise(pl, cp, un, "ens3") | {"price_ci": rl(boot.ci("ens3"))},
+               "tests": {"ens_vs_mean_single": test(boot, "ens", keys, family=fam), "ens3_vs_mean3": test(boot, "ens3", k3, family=fam),
+                         "ens_vs_ww": test(boot, "ens", "ww", family=fam)}}
+        if "optimal" in hedgers:
+            opt = entropic(pl["optimal"]).item()
+            row["optimal"] = r(opt)
+            gap = row["ww"] - opt
+            row["capture"] = {"ens": r((row["ww"] - row["ens"]["price"]) / gap, 3), "mean_single": r((row["ww"] - row["mean_single"]) / gap, 3),
+                              "best_single": r((row["ww"] - row["best_single"]) / gap, 3)}
+            row["tests"]["ens_vs_optimal"] = test(boot, "ens", "optimal", family=fam)
+        holm(fam)
+        out.append(row)
+        print(f"ensemble {trained}->{model} c={cost}: singles {row['mean_single']:.4f} (best {row['best_single']:.4f}) ens {row['ens']['price']:.4f} "
+              f"ww {row['ww']:.4f} opt {row.get('optimal')}", flush=True)
+    return out
+
+
+# ---------------------------------------------------------------- 10. symbolic rule
+def symbolic(n_paths: int, n_boot: int) -> dict:
+    from .symbolic import OUT as SYM_OUT, load_symbolic
+    if not SYM_OUT.exists():
+        return {}
+    info = json.loads(SYM_OUT.read_text())
+    sym, sym_fit = load_symbolic("refined"), load_symbolic("fitted")
+    rules, reg = load_rules("refined"), load_rules("regression")
+    out, fam = {"formulas": {m: {k: info[m][k] for k in ("formula_up", "formula_lo", "r2_up", "r2_lo", "size_up", "size_lo")} for m in info},
+                "two_line_r2": {m: {k: v for k, v in d["regression"].items() if k.startswith("r2")} for m, d in json.loads((RESULTS / "distilled.json").read_text()).items()},
+                "rows": []}, []
+    cases = [(m, MAIN_COST) for m in MODELS] + [("gbm", 0.003)]
+    for ci, (model, cost) in enumerate(cases):
+        spot = Market(model, 0.2).simulate(n_paths, generator_seed=20_001 if model == "gbm" else 20_080 + ci)
+        nn = nets(model)
+        hedgers = {"ww": WhalleyWilmott(), "distilled_reg": reg[model], "distilled": rules[model],
+                   "symbolic_fit": sym_fit[model], "symbolic": sym[model], **nn}
+        if model == "gbm":
+            hedgers["optimal"] = OptimalBand(solve(cost))
+        pl, cp, un = play(hedgers, spot, 0.2, cost)
+        boot = Boot(pl, n_boot=n_boot, seed=210 + ci)
+        groups = {k: [k] for k in hedgers if k not in nn} | {"nn": list(nn)}
+        row = {"model": model, "cost": cost, "hedgers": table(pl, cp, un, boot, groups), "tests": {}}
+        h = row["hedgers"]
+        gap = h["ww"]["price"] - h["nn"]["price"]
+        row["recovered"] = {k: r((h["ww"]["price"] - h[k]["price"]) / gap, 3) if gap > 0 else None
+                            for k in ("distilled_reg", "distilled", "symbolic_fit", "symbolic")}
+        if "optimal" in h:
+            og = h["ww"]["price"] - h["optimal"]["price"]
+            row["capture"] = {k: r((h["ww"]["price"] - h[k]["price"]) / og, 3) for k in ("distilled", "symbolic", "nn")}
+        for a, b in (("symbolic", "distilled"), ("symbolic", "nn"), ("symbolic_fit", "distilled_reg")):
+            row["tests"][f"{a}_vs_{b}"] = test(boot, groups[a], groups[b], family=fam)
+        out["rows"].append(row)
+        print(f"symbolic {model} c={cost}: " + " ".join(f"{k} {v['price']:.4f}" for k, v in h.items()), flush=True)
+    holm(fam)
+    return out
+
+
+def finite(x):
+    """NaN or infinity -> None, so the JSON stays valid for the site."""
+    if isinstance(x, dict):
+        return {k: finite(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [finite(v) for v in x]
+    return None if isinstance(x, float) and (x != x or x in (float("inf"), float("-inf"))) else x
+
+
 SECTIONS = {"optimum": optimum, "rough": rough, "digital": digital, "fixed_costs": fixed_costs,
-            "two_instruments": two_instruments, "adversarial": adversarial, "seeds": seeds}
+            "two_instruments": two_instruments, "adversarial": adversarial, "seeds": seeds,
+            "memory": memory, "ensemble": ensemble, "symbolic": symbolic}
 
 
 def main() -> None:
@@ -360,7 +477,7 @@ def main() -> None:
         res[name] = SECTIONS[name](args.paths, args.boot)
     res["config"]["runtime_s"] = round(time.time() - t0)
     RESULTS.mkdir(exist_ok=True)
-    path.write_text(json.dumps(res, indent=1))
+    path.write_text(json.dumps(finite(res), indent=1, allow_nan=False))
     print(f"wrote results/{args.out} in {time.time() - t0:.0f}s")
 
 

@@ -157,7 +157,7 @@ export function renderNote(el, R, nets, E, RD, A) {
   <h3 id="fig-real">Out of sample: real S&amp;P 500 paths</h3>
   <div id="real-body"></div>
 
-  <h2 id="hard">Seven harder questions</h2>
+  <h2 id="hard">Ten harder questions</h2>
   <div id="adv-body"></div>
 
   <h2 id="method">Method</h2>
@@ -226,13 +226,16 @@ export function renderNote(el, R, nets, E, RD, A) {
     <li>Horvath, B., Teichmann, J. and Žurič, Ž. (2021). Deep hedging under rough volatility. <em>Risks</em> 9(7), 138. <a href="https://arxiv.org/abs/2102.01962">arXiv:2102.01962</a></li>
     <li>Imaki, S., Imajo, K., Ito, K., Minami, K. and Nakagawa, K. (2021). No-transaction band network: a neural network architecture for efficient deep hedging. <a href="https://arxiv.org/abs/2103.01775">arXiv:2103.01775</a></li>
     <li>Kallsen, J. and Muhle-Karbe, J. (2015). Option pricing and hedging with small transaction costs. <em>Mathematical Finance</em> 25(4), 702–723. <a href="https://arxiv.org/abs/1209.2555">arXiv:1209.2555</a></li>
+    <li>Koza, J. R. (1992). <em>Genetic Programming: On the Programming of Computers by Means of Natural Selection</em>. MIT Press.</li>
     <li>Korn, R. (1998). Portfolio optimisation with strictly positive transaction costs and impulse control. <em>Finance and Stochastics</em> 2(2), 85–114.</li>
     <li>Leland, H. E. (1985). Option pricing and replication with transactions costs. <em>Journal of Finance</em> 40(5), 1283–1301.</li>
+    <li>Lakshminarayanan, B., Pritzel, A. and Blundell, C. (2017). Simple and scalable predictive uncertainty estimation using deep ensembles. <em>NeurIPS</em> 30. <a href="https://arxiv.org/abs/1612.01474">arXiv:1612.01474</a></li>
     <li>Lütkebohmert, E., Schmidt, T. and Sester, J. (2022). Robust deep hedging. <em>Quantitative Finance</em> 22(8), 1465–1480. <a href="https://arxiv.org/abs/2106.10024">arXiv:2106.10024</a></li>
     <li>McCrickerd, R. and Pakkanen, M. S. (2018). Turbocharging Monte Carlo pricing for the rough Bergomi model. <em>Quantitative Finance</em> 18(11), 1877–1886. <a href="https://arxiv.org/abs/1708.02563">arXiv:1708.02563</a></li>
     <li>Merton, R. C. (1976). Option pricing when underlying stock returns are discontinuous. <em>J. Financial Economics</em> 3, 125–144.</li>
     <li>Ruf, J. and Wang, W. (2020). Neural networks for option pricing and hedging: a literature review. <em>J. Computational Finance</em> 24(1). <a href="https://arxiv.org/abs/1911.05620">arXiv:1911.05620</a></li>
     <li>Ruf, J. and Wang, W. (2022). Hedging with linear regressions and neural networks. <em>J. Business &amp; Economic Statistics</em> 40(4), 1442–1454. <a href="https://arxiv.org/abs/2004.08891">arXiv:2004.08891</a></li>
+    <li>Schmidt, M. and Lipson, H. (2009). Distilling free-form natural laws from experimental data. <em>Science</em> 324(5923), 81–85.</li>
     <li>Whalley, A. E. and Wilmott, P. (1997). An asymptotic analysis of an optimal hedging model for option pricing with transaction costs. <em>Mathematical Finance</em> 7(3), 307–324.</li>
     <li>Zakamouline, V. (2006). European option pricing and hedging with both fixed and proportional transaction costs. <em>J. Economic Dynamics and Control</em> 30(1), 1–25.</li>
   </ol>

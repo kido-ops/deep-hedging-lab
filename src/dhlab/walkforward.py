@@ -25,6 +25,9 @@ Secondary: costs of 5 and 20 bp, each fold, CVaR 95 of the same normalised P&L, 
 Quotes are clipped to 5%-60% for everyone. Intervals: moving-block bootstrap, blocks of 60 windows;
 Holm correction over the two primary tests, and separately over all secondary ones.
 
+Added after the results were known, as a check of the method and not as evidence: ``control`` runs the
+same scoring and the same classical choice on simulated markets, where the network should win.
+
 Data: US market factor, Kenneth R. French Data Library (in memory, aggregates only); dollar/real noon
 buying rates, Federal Reserve Board H.10 release (public domain).
 """
@@ -152,6 +155,30 @@ def choose(spot, quote, cost) -> tuple[str, float]:
     return min(risk, key=risk.get)
 
 
+@torch.no_grad()
+def control(n_boot: int, n: int = 6000) -> list[dict]:
+    """The same comparison on simulated markets: ``wide`` against the classical choice made on separate paths."""
+    torch.manual_seed(4242)
+    gen = torch.Generator().manual_seed(1)
+
+    def pool(k):
+        out = []
+        for vol in (0.08, 0.12, 0.2, 0.3, 0.45):
+            for m in MODELS:
+                rate = min(JUMP_RATE, 0.5 * vol**2 / (JUMP_MEAN**2 + JUMP_STD**2))
+                out.append((Market(m, vol, jump_rate=rate).simulate(k), noisy_quote(vol, k, gen).clamp(*VOL_WIDE)))
+        return torch.cat([o[0] for o in out]), torch.cat([o[1] for o in out])
+
+    tune, ev, rows = pool(n // 3), pool(n), []
+    for cost in COSTS:
+        c = choose(*tune, cost)
+        pl = {"classical": score_pl(classical(*c, ev[1]), *ev, cost)[0]} | {f"wide_s{s}": score_pl(load("wide", s), *ev, cost)[0] for s in SEEDS}
+        boot, ks = Boot(pl, stats=("entropic", "cvar95"), n_boot=n_boot, seed=5), [f"wide_s{s}" for s in SEEDS]
+        rows.append({"cost": cost, "n": len(ev[1]), "choice": list(c), "classical": r(boot.value("classical")), "wide": r(boot.value(ks)),
+                     "test": test(boot, ks, ["classical"]), "test_cvar95": test(boot, ks, ["classical"], "cvar95")})
+    return rows
+
+
 def fold_of(day: str) -> str:
     return next(f for f, (a, b) in FOLDS.items() if a <= day[:4] < b)
 
@@ -215,6 +242,8 @@ def evaluate(n_boot: int) -> dict:
                     hit = list(range(i - 30, i))  # every window that was open on that day
                     out["crises"].append({"name": name, "day": day, "n": len(hit),
                                           **{g: r(sum(-pl[k][hit].mean().item() for k in ks) / len(ks)) for g, ks in groups.items()}})
+    out["control"] = control(min(n_boot, 500))
+    print("control", [(c["cost"], c["classical"], c["wide"], c["test"]["d"]) for c in out["control"]], flush=True)
     holm(primary)
     holm(secondary)
     return out

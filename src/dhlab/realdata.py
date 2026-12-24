@@ -27,9 +27,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime
 import io
 import json
 import math
+import re
 import time
 import urllib.request
 import zipfile
@@ -71,26 +73,48 @@ def french() -> tuple[list[str], torch.Tensor]:
     return parse_french(z.read(z.namelist()[0]).decode("latin1"))
 
 
-def read_csv(path: str) -> tuple[list[str], torch.Tensor]:
-    """(dates, closes) from a user's CSV with ISO dates; column names optional, bad rows skipped."""
-    rows = [x for x in csv.reader(Path(path).read_text(encoding="utf-8-sig").splitlines()) if len(x) >= 2]
-    head = [c.strip().lower() for c in rows[0]]
-    i_date = next((i for i, c in enumerate(head) if "date" in c), 0)
-    i_close = next((i for name in ("adj close", "close", "price", "sp500") for i, c in enumerate(head) if c.startswith(name)), 1)
-    px = {}
-    for x in rows:
+def parse_dates(cells: list[str]) -> list[str | None]:
+    """ISO dates from YYYY-MM-DD, YYYY/MM/DD, YYYYMMDD, or day/month/year in either order: the order is
+    read off the whole column (a first number above 12 means day first; otherwise month first)."""
+    parts = [re.match(r"(\d{4})[-/.]?(\d{2})[-/.]?(\d{2})(?!\d)", c) for c in cells]
+    loose = [None if m else re.match(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)", c) for m, c in zip(parts, cells)]
+    day_first = any(m and int(m[1]) > 12 for m in loose)
+    out = []
+    for iso, m in zip(parts, loose):
+        y, mo, d = (iso[1], iso[2], iso[3]) if iso else (m[3], m[2], m[1]) if m and day_first else (m[3], m[1], m[2]) if m else (0, 0, 0)
         try:
-            v = float(x[i_close].replace(",", ""))
-        except (ValueError, IndexError):
-            continue  # header, blank or '.' for a holiday
-        d = x[i_date].strip()[:10]
-        if v > 0 and len(d) == 10 and d[4] == "-":
-            px[d] = v
+            out.append(datetime.date(int(y), int(mo), int(d)).isoformat())
+        except ValueError:
+            out.append(None)
+    return out
+
+
+def parse_number(c: str, decimal_comma: bool) -> float:
+    c = c.strip().replace(" ", "")
+    c = c.replace(".", "").replace(",", ".") if decimal_comma else c.replace(",", "")
+    try:
+        return float(c)
+    except ValueError:
+        return math.nan
+
+
+def read_csv(path: str) -> tuple[list[str], torch.Tensor]:
+    """(dates, closes) from a user's file (mirrored in site/js/owndata.js): comma, semicolon or tab separated,
+    column names optional, bad rows skipped. In a semicolon file whose prices end in ",dd" the comma is the decimal mark."""
+    lines = [x for x in Path(path).read_text(encoding="utf-8-sig").splitlines() if x.strip()]
+    sep = max(";\t,", key=lambda d: (lines[0].count(d) > 0) * (3 - ";\t,".index(d))) if lines else ","
+    rows = [x for x in csv.reader(lines, delimiter=sep) if len(x) >= 2]
+    head = [c.strip().lower() for c in rows[0]] if rows else []
+    i_date = next((i for i, c in enumerate(head) if "date" in c or c == "data"), 0)
+    i_close = next((i for name in ("adj close", "close", "price", "sp500", "fechamento", "último", "ultimo") for i, c in enumerate(head) if c.startswith(name)), 1)
+    prices = [x[i_close] if len(x) > i_close else "" for x in rows]
+    comma = sep != "," and any(re.search(r",\d{1,2}$|,\d{4,}$", c.strip()) for c in prices)
+    px = {d: v for d, c in zip(parse_dates([x[i_date].strip() if len(x) > i_date else "" for x in rows]), prices)
+          if d and 0 < (v := parse_number(c, comma)) < math.inf}
     if len(px) < HIST_DAYS + N_STEPS + BLOCK:
-        raise SystemExit(f"{path}: {len(px)} usable rows (dates as YYYY-MM-DD); at least {HIST_DAYS + N_STEPS + BLOCK} are needed")
+        raise SystemExit(f"{path}: {len(px)} usable rows (a date and a close per row); at least {HIST_DAYS + N_STEPS + BLOCK} are needed")
     dates = sorted(px)
     return dates, torch.tensor([px[d] for d in dates], dtype=torch.float64)
-
 
 def windows(dates: list[str], close: torch.Tensor):
     """Rescaled windows (n, 31), the trailing-vol quote of each, and the day each one starts."""

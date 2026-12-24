@@ -12,6 +12,8 @@ ext_path = ROOT / "results" / "extensions.json"
 E = json.loads(ext_path.read_text()) if ext_path.exists() else None
 real_path = ROOT / "results" / "realdata.json"
 RD = json.loads(real_path.read_text()) if real_path.exists() else None
+wf_path = ROOT / "results" / "walkforward.json"
+WF = json.loads(wf_path.read_text()) if wf_path.exists() else None
 NAME = {"gbm": "GBM", "merton": "Merton", "heston": "Heston", "mixture": "Mixture"}
 MODELS = ["gbm", "heston", "merton"]
 
@@ -216,3 +218,13 @@ if A:
               [[round(b["cost"] * 1e4), x["steps"], *[(f"{x['hedgers'][k]['price']:.3f}" if x["hedgers"].get(k) else "–") for k in ("base", "rv", "gru")],
                 saved(x["tests"]["gru_vs_base"]) if "gru_vs_base" in x["tests"] else "–", saved(x["tests"]["gru_vs_rv"]) if "gru_vs_rv" in x["tests"] else "–"]
                for b in A["budget"] for x in b["rows"]])
+
+if WF:
+    LABEL = {"us": "US stocks", "brl": "Dollar/real", "brl_carry": "Dollar/real, 6% a year carry removed"}
+    print("## Real markets, walk-forward (% of the option premium)\n")
+    print("Networks trained on simulations and then on real US returns from before each test period, against the best classical hedger chosen on the same past.\n")
+    pct = lambda t: "{:.1f} [{:.1f}, {:.1f}]".format(-100 * t["d"][0], -100 * t["d"][2], -100 * t["d"][1]) + ("*" if t["sig"] else "")  # noqa: E731
+    table(["Market", "Sample", "Cost (bp)", "Windows", "BS delta", "Classical choice", "Net, simulated only", "Net + real past", "Saved (price)", "Saved (CVaR 95)"],
+          [[LABEL[r["market"]], r["sample"] if r["sample"] == "all" else "–".join((WF["folds"][r["sample"]][0], str(int(WF["folds"][r["sample"]][1]) - 1))).replace("–9998", " on"),
+            round(r["cost"] * 1e4), r["n"], *[f"{100 * r['hedgers'][k]['price']:.1f}" for k in ("delta", "classical", "wide", "hist")],
+            pct(r["tests"]["hist_vs_classical"]), pct(r["tests_cvar95"]["hist_vs_classical"])] for r in WF["rows"]])

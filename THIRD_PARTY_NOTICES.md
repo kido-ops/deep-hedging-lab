@@ -2,9 +2,14 @@
 
 ## Kenneth R. French Data Library
 
-`dhlab.realdata` reads the daily US market factor from the [library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html)
+`dhlab.realdata` and `dhlab.walkforward` read the daily US market factor from the [library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html)
 at run time. Copyright Eugene F. Fama and Kenneth R. French. The data are not redistributed: this repo and the site hold
-aggregate hedging statistics only.
+aggregate hedging statistics, and the weights of networks fine-tuned on the returns, only.
+
+## Federal Reserve Board, H.10 Foreign Exchange Rates
+
+`dhlab.walkforward` reads the daily reais-per-dollar rate from the Board's [H.10 release](https://www.federalreserve.gov/releases/h10/hist/)
+at run time. Source: Board of Governors of the Federal Reserve System. Only aggregate hedging statistics are kept.
 
 ## pfhedge
 

@@ -151,8 +151,8 @@ startPlay().catch((e) => { $("play-day").textContent = "game unavailable: " + e.
 startHero().catch((e) => { $("hero-title").textContent = "animation unavailable: " + e.message; });
 
 const optional = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), optional("data/extensions.json"), optional("data/realdata.json"), optional("data/advanced.json")])
-  .then(([res, nets, ext, real, adv]) => { heroStats(res, ext); renderNote($("note-body"), res, nets, ext, real && real.rows ? real : null, adv); })
+Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), optional("data/extensions.json"), optional("data/realdata.json"), optional("data/advanced.json"), optional("data/walkforward.json")])
+  .then(([res, nets, ext, real, adv, wf]) => { heroStats(res, ext); renderNote($("note-body"), res, nets, ext, real && real.rows ? real : null, adv, wf); })
   .catch((e) => { $("note-body").innerHTML = `<p class="status">Could not load results: ${e.message}</p>`; });
 
 // Three headline numbers, computed from the study files rather than typed in.

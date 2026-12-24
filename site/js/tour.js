@@ -28,7 +28,7 @@ const term = (key, text) => `<button type="button" class="term" data-def="${key}
 
 // ---------- the story path ----------
 const STORY = { model: "gbm", vol: 0.2, cost: 0.002 };
-let story = null, R = null, RD = null, nets = null, A = null;
+let story = null, R = null, W = null, nets = null, A = null;
 const NAMES = { delta: "Daily delta", ww: "Classic band", nn: "Neural band" };
 
 function pickSeed() {
@@ -172,15 +172,10 @@ const SLIDES = [
     visual: "breaks",
   },
   {
-    id: "real", chap: "Out of sample", title: "On the real stock market.", when: () => !!(RD && RD.rows),
-    body: () => `<p>Everything so far was simulated. Here every hedger runs on ${realRow().n.toLocaleString("en-US")} real 30-day windows of the US stock market
-      (${realRow().first.slice(0, 4)}–${realRow().last.slice(0, 4)}). The networks never saw real data.</p>
-      <p>Two scores tell different stories. The price is ruled by a few crashes, where the network does better. The average loss in the worst 5% of windows is about the same for everyone.</p>`,
-    take: () => {
-      const s = realRow().tests.nn_mixture_vs_ww_tuned;
-      return s.sig === -1 ? "On real paths the network is still significantly cheaper than the tuned classic band." : s.sig === 1 ? "On real paths the tuned classic band is significantly cheaper: the simulated edge does not carry over."
-        : `Not proven: ${Math.round(100 * realRow().hedgers.ww_tuned.top_share)}% of the weight in the classic band's price sits in ${RD.top} windows, so chance cannot be ruled out.`;
-    },
+    id: "real", chap: "Out of sample", title: "Then we tried real markets.", when: () => !!(W && W.rows),
+    body: () => `<p>So far, every market was simulated. Now the network trains on real US returns too, always from before the years it is tested on, and faces the best classical hedger chosen the same way.</p>
+      <p>${[wRow("us"), wRow("brl")].every((r) => r.tests.hist_vs_classical.sig === 0) ? "The clear win in simulation does not carry over: on US stocks and on dollar/real, the gap is within noise." : "The result on real markets differs from the simulated one."}</p>`,
+    take: () => "A strategy that wins in the simulator still has to prove itself outside it. This one has not.",
     visual: "real",
   },
   {
@@ -464,15 +459,16 @@ function breaksVisual(vis) {
     <div class="t-cap"><span>Positive = cheaper than the classic band · 10 bp cost · 100,000 paths per column</span></div>`;
 }
 
-function realRow() { return RD.rows.find((r) => r.sample === "in_range" && r.cost === RD.main_cost); }
+function wRow(m) { return W.rows.find((r) => r.market === m && r.sample === "all" && r.cost === W.main_cost); }
 function realVisual(vis) {
-  const row = realRow();
-  const ks = [["delta", "Daily delta"], ["ww", "Classic band"], ["ww_tuned", "Classic band, tuned"], ["nn_mixture", "Neural band (mixed-trained)"], ["distilled_common", "Two-line rule"]];
-  const hi = Math.max(...ks.flatMap(([k]) => [row.hedgers[k].price, row.hedgers[k].cvar95]));
-  const bars = (stat) => ks.map(([k, l]) => `<div class="t-hbar"><span>${l}</span><span class="bar"><span class="${k.startsWith("nn") || k === "distilled_common" ? "nn" : ""}" style="width:${(100 * row.hedgers[k][stat]) / hi}%"></span></span><span class="pc">${row.hedgers[k][stat].toFixed(2)}</span></div>`).join("");
-  vis.innerHTML = `<div class="t-fig-h"><b>Price (ruled by a few crashes) · lower is better</b></div>${bars("price")}
-    <div class="t-fig-h" style="margin-top:18px"><b>Average loss in the worst 5% of windows · lower is better</b></div>${bars("cvar95")}
-    <div class="t-cap"><span>Bars start at zero · 10 bp cost · Data: Kenneth R. French Data Library, © Fama and French; only aggregate results are shown</span></div>`;
+  const c = W.control.find((x) => x.cost === W.main_cost), P = (m) => [wRow(m).hedgers.classical.price, wRow(m).hedgers.hist.price];
+  const sets = [["Simulated markets: the network wins", [c.classical, c.wide]], [`US stocks, 1950–${wRow("us") && W.meta.us.last.slice(0, 4)}: no clear winner`, P("us")], [`Dollar/real, 2000–${W.meta.brl.last.slice(0, 4)}: no clear winner`, P("brl")]];
+  const verdict = (m, t) => (wRow(m).tests.hist_vs_classical.sig === 0 ? t : t.replace("no clear winner", wRow(m).tests.hist_vs_classical.sig < 0 ? "the network wins" : "the network loses"));
+  sets[1][0] = verdict("us", sets[1][0]); sets[2][0] = verdict("brl", sets[2][0]);
+  const hi = Math.max(...sets.flatMap(([, v]) => v));
+  vis.innerHTML = `<div class="t-fig-h"><b>What the dealer must charge, in % of the option's Black-Scholes price · lower is better</b></div>` + sets.map(([t, v], i) => `<div class="t-fig-h" style="margin-top:${i ? 18 : 10}px">${t}</div>`
+    + v.map((x, k) => `<div class="t-hbar"><span>${k ? "Neural band" : "Best classical hedger"}</span><span class="bar"><span class="${k ? "nn" : ""}" style="width:${(100 * x) / hi}%"></span></span><span class="pc">${Math.round(100 * x)}%</span></div>`).join("")).join("")
+    + `<div class="t-cap"><span>Bars start at zero · 10 bp cost · Data: Kenneth R. French Data Library, © Fama and French (aggregates only); Federal Reserve H.10</span></div>`;
 }
 
 function ctaVisual(vis) {
@@ -546,7 +542,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, RD, A] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/realdata.json"), opt("data/advanced.json")]);
+  [R, nets, W, A] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json")]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   bindNav();

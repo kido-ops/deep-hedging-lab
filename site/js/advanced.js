@@ -40,12 +40,10 @@ export function renderAdvanced(host, A) {
   const many = (A.seeds || []).some((r) => r.n_seeds > 3);
   const cap = main.capture.nn, cap10 = many ? main.capture.nn_10 : null;
   host.innerHTML = `
-  <p>The main study asks whether the network beats the classical formulas. These studies ask harder questions: how far it is from the best
-  possible hedge, whether it survives a market and a contract it never saw, costs that are not proportional, a second hedging instrument,
-  training against the worst case, how much of everything is training luck, whether ten networks beat one, whether memory helps in a market
-  with memory, whether a computer-chosen formula beats the hand-chosen one, how close the network gets to perfect when volatility moves,
-  contracts that remember the path, and whether the memory network just needed more training. Same paths for every hedger, seed means, paired bootstrap intervals,
-  Holm-corrected within each table; ${A.config.n_paths.toLocaleString("en-US")} paths per setting.</p>
+  <p>The main study asks whether the network beats the classical formulas. These ask harder questions. Each one opens to its method, tables and
+  charts; the line under the title is the answer. Same paths for every hedger, seed means, paired bootstrap intervals, Holm-corrected within each
+  table; ${A.config.n_paths.toLocaleString("en-US")} paths per setting.</p>
+  <p><button class="btn btn-sm" id="adv-all" aria-pressed="false">Open all</button></p>
 
   <h3 id="adv-optimum">1. How close to the best possible hedge?</h3>
   <p>Under Black-Scholes dynamics the best possible strategy is computable: exponential utility makes the problem separate from wealth, and dynamic
@@ -370,10 +368,55 @@ export function renderAdvanced(host, A) {
         + (t.sig === 0 && lo > 0 ? " The difference does not survive the Holm correction across this section's 20 tests, so read it as likely, not settled." : "");
     }
   }
+  collapse(host, answers(A));
   for (const [id, name] of [["ta-hopt", "heston-optimum"], ["ta-path", "path-dependent"], ["ta-budget", "training-budget"]])
     if ($(`#${id}`)) attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);
   for (const [id, name] of [["ta-ens", "ensemble"], ["ta-mem", "memory"], ["ta-symf", "symbolic-formulas"], ["ta-sym", "symbolic-rule"]])
     if ($(`#${id}`)) attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);
   for (const [id, name] of [["ta-opt", "optimum"], ["ta-rough", "rough-vol"], ["ta-dig", "digital"], ["ta-fx", "fixed-costs"], ["ta-two", "two-instruments"], ["ta-adv", "adversarial"], ["ta-seeds", "seeds"]])
     attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);
+}
+
+// One-line answer per question, from the same numbers as the tables.
+function answers(A) {
+  const c0 = A.config.main_cost, at = (rows) => rows?.find((r) => r.cost === c0) ?? rows?.[0];
+  const sv = (r, k) => saved(r.tests[k]), verdict = (s) => (s.good ? "" : s.bad ? " (significantly worse)" : " (not significant)");
+  const wins = (rows, k) => { const t = rows.filter((r) => r.tests[k]); return `${t.filter((r) => sv(r, k).good).length} of ${t.length}`; };
+  const rng = (v) => (pct(Math.min(...v)) === pct(Math.max(...v)) ? pct(v[0]) : `${pct(Math.min(...v)).replace("%", "")}–${pct(Math.max(...v))}`);
+  const F = {
+    "adv-optimum": () => { const m = at(A.optimum.rows); return `Very close: it takes ${pct(m.capture.nn)} of the improvement that is possible at all; the tuned formula takes ${pct(m.capture.ww_tuned)}.`; },
+    "adv-rough": () => { const s = sv(at(A.rough), "nn_mixture_vs_ww"); return `The network trained on a mix of markets still saves ${f(s.v, 2)} against the classic band${verdict(s)}.`; },
+    "adv-digital": () => `The network is significantly cheaper than the tuned classic band in ${wins(A.digital, "nn_vs_ww_tuned")} settings.`,
+    "adv-fixed": () => `A network with two bands is significantly cheaper than the tuned classical double band in ${wins(A.fixed_costs, "fx2_vs_double")} settings.`,
+    "adv-two": () => { const s = sv(at(A.two_instruments), "vs_vs_dv_tuned"); return `With a variance swap added, the network saves ${f(s.v)} against a tuned delta-vega hedge${verdict(s)}.`; },
+    "adv-adv": () => { const w = A.adversarial.worst_regret; return `Training for the worst case cuts the largest regret from ${f(w.nn_mixture.worst, 2)} to ${f(w.adv.worst, 2)}.`; },
+    "adv-seeds": () => `Little: the price varies by at most ${f(Math.max(...A.seeds.map((r) => r.seed_sd)))} (standard deviation) from one training run to another.`,
+    "adv-ensemble": () => { const g = A.ensemble.filter((r) => r.capture); return `Better still: ${rng(g.map((r) => r.capture.ens))} of the possible improvement, against ${rng(g.map((r) => r.capture.mean_single))} for one network.`; },
+    "adv-memory": () => { const m = at(A.memory), a = sv(m, "gru_rough_vs_nn_rough"), b = sv(m, "gru_rough_vs_rv_rough"); return `A little${verdict(a)}, but a hand-made summary of the past ${b.bad ? "beats" : "is level with"} the learned memory.`; },
+    "adv-symbolic": () => { const R = A.symbolic.rows; return `No better: after tuning, the discovered formula wins in ${R.filter((r) => r.hedgers.symbolic.price < r.hedgers.distilled.price).length} of ${R.length} settings.`; },
+    "adv-hopt": () => { const c = A.heston_optimum.rows.map((r) => r.capture); return `The network takes ${rng(c.map((x) => x.nn))} of the possible gain without seeing the variance, and ${rng(c.map((x) => x.nn_sv))} when it sees it.`; },
+    "adv-path": () => { const h = (p) => A.path.find((r) => r.product === p && r.cost === c0).hedgers, u = h("uoc"), a = h("asian"); return `A network with memory hedges the Asian call as well as one told the running average (${f(a.gru.price)} and ${f(a.state.price)}); on the barrier it recovers part of the gap.`; },
+    "adv-budget": () => { const R = at(A.budget).rows, g = (r) => r.tests.gru_vs_rv.d[0]; return `Partly: its gap to the simpler network shrinks from ${f(g(R[0]))} to ${f(g(R[R.length - 1]))} with ${R[R.length - 1].steps / R[0].steps}× the training, without closing.`; },
+  };
+  return (id) => { try { return F[id]?.() ?? ""; } catch { return ""; } };
+}
+
+// Folds every "<h3 id=adv-…> + content" into a <details>; charts are redrawn on opening, since a closed one has no width.
+function collapse(host, answer) {
+  for (const h of [...host.querySelectorAll('h3[id^="adv-"]')]) {
+    const d = document.createElement("details"), s = document.createElement("summary");
+    d.className = "q"; h.before(d);
+    const body = []; for (let n = d.nextSibling; n && !(n !== h && n.nodeName === "H3"); n = n.nextSibling) body.push(n);
+    s.append(h); d.append(s, ...body.filter((n) => n !== h));
+    const a = answer(h.id); if (a) { const p = document.createElement("p"); p.className = "q-a"; p.textContent = a; s.append(p); }
+    d.addEventListener("toggle", () => { if (d.open) window.dispatchEvent(new Event("redraw-note")); });
+  }
+  const all = host.querySelector("#adv-all");
+  all.addEventListener("click", () => {
+    const open = all.getAttribute("aria-pressed") !== "true";
+    host.querySelectorAll("details.q").forEach((d) => { d.open = open; });
+    all.setAttribute("aria-pressed", open); all.textContent = open ? "Close all" : "Open all";
+  });
+  const go = () => { const t = location.hash.length > 1 && host.querySelector(`#${CSS.escape(location.hash.slice(1))}`); if (t) { t.closest("details").open = true; t.scrollIntoView(); } };
+  window.addEventListener("hashchange", go); go();
 }

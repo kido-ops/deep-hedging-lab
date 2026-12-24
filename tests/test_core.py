@@ -493,3 +493,52 @@ def test_only_networks_given_the_path_state_react_to_it():
         bands = [torch.stack(net.band(lm, tau, vol, cost, st)) for st in (live, dead)]
         assert torch.equal(*bands) != reacts, variant
         assert (bands[0][0] <= bands[0][1]).all()
+
+
+def test_own_price_files_in_common_formats(tmp_path):
+    """ISO, Yahoo, Investing.com and Brazilian exports of the same prices read alike, in Python and in the browser's parser."""
+    import datetime
+    import json
+    import shutil
+    import subprocess
+
+    from dhlab import realdata
+
+    days = [datetime.date(2020, 1, 1) + datetime.timedelta(days=i) for i in range(150)]
+    px = [round(4000 + 7.25 * i, 2) for i in range(150)]
+    us = lambda v: f"{v:,.2f}"  # noqa: E731
+    br = lambda v: us(v).translate(str.maketrans(",.", ".,"))  # noqa: E731
+    files = {
+        "iso": "Date,Close\n" + "\n".join(f"{d},{v}" for d, v in zip(days, px)),
+        "yahoo": "Date,Open,High,Low,Close,Adj Close,Volume\n" + "\n".join(f"{d},1,1,1,2,{v},9" for d, v in zip(days, px)) + "\n2020-07-01,null,null,null,null,null,null",
+        "investing": '"Date","Price","Open"\n' + "\n".join(f'"{d:%m/%d/%Y}","{us(v)}","1"' for d, v in reversed(list(zip(days, px)))),
+        "brazil": "\ufeffData;Fechamento\r\n" + "\r\n".join(f"{d:%d/%m/%Y};{br(v)}" for d, v in zip(days, px)) + "\r\n",
+        "bare": "\n".join(f"{d:%Y%m%d}\t{v}" for d, v in zip(days, px)),
+    }
+    want = [d.isoformat() for d in days]
+    for name, text in files.items():
+        f = tmp_path / f"{name}.csv"
+        f.write_bytes(text.encode())
+        dates, close = realdata.read_csv(str(f))
+        assert dates == want, name
+        assert close.tolist() == pytest.approx(px), name
+    if shutil.which("node"):
+        js = f"""import {{ parseCSV }} from "{realdata.ROOT}/site/js/owndata.js"; import {{ readFileSync }} from "node:fs";
+        console.log(JSON.stringify({json.dumps(list(files))}.map((n) => parseCSV(readFileSync("{tmp_path}/" + n + ".csv", "utf8")))));"""
+        out = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)
+        for name, got in zip(files, out):
+            assert got["dates"] == want and got["close"] == pytest.approx(px), name
+
+
+def test_walkforward_never_trains_on_its_test_period():
+    """Training windows end before the cutoff; every tested day belongs to the fold whose cutoff precedes it."""
+    from dhlab import walkforward as wf
+
+    dates = [f"{y}-{m:02d}-{d:02d}" for y in range(1948, 1953) for m in range(1, 13) for d in range(1, 21)]
+    starts = dates[21:-30]
+    keep = wf.past(dates, starts, "1950")
+    ends = [dates[21 + i + 30] for i in range(len(starts))]
+    assert keep.any() and not keep.all()
+    assert all((e < "1950") == bool(k) for e, k in zip(ends, keep))
+    for day in ("1950-01-03", "1969-12-31", "1970-01-02", "1987-10-19", "2010-01-04", "2026-01-02"):
+        assert wf.FOLDS[wf.fold_of(day)][0] <= day[:4] and wf.fold_of(day) <= day

@@ -127,3 +127,31 @@ console.log(JSON.stringify({ pl: Array.from(r.pl), unit: Array.from(r.unit) }));
     )
     assert torch.allclose(torch.tensor(js["unit"], dtype=torch.float64).view(300, 31), u, atol=5e-5)
     assert torch.allclose(torch.tensor(js["pl"], dtype=torch.float64), pl, atol=5e-4)
+
+
+def test_own_prices_panel_matches_the_walkforward_scoring():
+    """The site's price-file panel gives the same numbers as dhlab.walkforward on the same prices."""
+    from dhlab import realdata, walkforward as wf
+    from dhlab.metrics import _STATS, entropic  # the study's CVaR: the worst floor(5% of n) windows
+
+    gen = torch.Generator().manual_seed(3)
+    vol = 0.012 * torch.exp(0.8 * torch.sin(torch.arange(400) / 40))  # quotes on both sides of the 5% floor and in the middle
+    vol[:60] = 0.001
+    close = (100 * torch.exp(torch.cumsum(vol * torch.randn(400, generator=gen), 0))).double()
+    dates = [f"{2000 + i // 336}-{1 + i % 336 // 28:02d}-{1 + i % 28:02d}" for i in range(400)]
+    spot, quote, _ = realdata.windows(dates, close)
+    quote = quote.clamp(*wf.VOL_WIDE)
+    picks = [("delta", 0.0), ("delta_rv", 0.0), ("ww", 0.7), ("ww_rv", 1.4)]
+    hedgers = [wf.classical(*c, quote) for c in picks] + [wf.load("wide", 0), wf.load("hist", 0, "2010")]
+    js = run_node(
+        f"""const O = await import('{(ROOT / "site" / "js" / "owndata.js").as_uri()}');
+        const w = O.windowsOf(P), make = [...P.picks.map(O.classical), ...P.nets.map((n) => () => E.HEDGERS.nn(n))];
+        console.log(JSON.stringify(make.map((m) => O.runWindows(w, m, 0.001))));""",
+        {"dates": dates, "close": close.tolist(), "picks": picks, "nets": [net_to_dict(h) for h in hedgers[4:]]},
+    )
+    for h, got in zip(hedgers, js):
+        with torch.no_grad():
+            pl, tv = wf.score_pl(h, spot, quote, 0.001)
+        assert got["price"] == pytest.approx(entropic(pl).item(), abs=2e-3)
+        assert got["cvar95"] == pytest.approx(_STATS["cvar95"](pl).item(), abs=5e-3)
+        assert got["turnover"] == pytest.approx(tv.mean().item(), abs=2e-3)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Full pipeline: train all 198 networks, distil the rules, run both studies, export, test.
-# Optional: with FRED_API_KEY set, also runs the real S&P 500 test (data fetched in memory, never stored).
+# The real-data test downloads the French daily market factor into memory; nothing of it is stored.
 # Training is the slow part (single-threaded jobs, N in parallel; a few hours on a laptop).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,7 +14,7 @@ scripts/run_jobs_steps.sh scripts/jobs_iter7.txt "$N"   # training budgets, path
 "$PY" -m dhlab.symbolic                        # results/symbolic.json (symbolic regression, gplearn)
 "$PY" scripts/solve_heston.py 4                # results/heston_optimum.npz (exact Heston optimum, ~10 min per cost)
 "$PY" -m dhlab.advanced --paths 100000 --boot 2000  # results/advanced.json
-if [ -n "${FRED_API_KEY:-}" ]; then "$PY" -m dhlab.realdata; fi  # results/realdata.json (aggregates only)
+"$PY" -m dhlab.realdata                        # results/realdata.json (US market since 1926, aggregates only)
 "$PY" -m dhlab.export
 "$PY" scripts/results_table.py > results/results.md
 "$PY" -m pytest -q

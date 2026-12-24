@@ -12,7 +12,7 @@ and Heston stochastic volatility. It asks four questions a quant would ask of an
 - **Can it be written down?** A six-number closed-form band distilled from the network (one per market, and one shared by all
   three), and how much of the edge it keeps.
 - **Does it survive the wrong world?** Train under one model, hedge under another; a wrong vol quote; realised vol as an input, with a
-  classical hedger given the same information so that information and learning can be told apart; and, optionally, real S&P 500 paths.
+  classical hedger given the same information so that information and learning can be told apart; and the real US stock market since 1926.
 
 Every network result is a mean over three training seeds, with paired bootstrap CIs and Holm-corrected tests. The trained
 networks are exported as plain JSON weights to a static site where you can re-run the experiment live in your browser, play
@@ -23,8 +23,10 @@ its GBM, Merton and Heston (Andersen QE) generators, Black-Scholes greeks, Whall
 risk measures and MLP module. This repo adds the study layer: cost/vol-conditioned band networks, the experiment grid,
 misspecification tests, statistics, the export path and the website. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The study runs on simulated data. The optional real-data test (`dhlab.realdata`) fetches S&P 500 and VIX closes from the FRED
-API at run time, keeps them in memory, and writes only aggregate hedging statistics: the index series is not redistributed.
+The networks are trained on simulated data only. The real-data test (`dhlab.realdata`) reads the daily US market return from the
+[Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) into memory and writes only
+aggregate hedging statistics: the returns are not stored or redistributed. S&P 500 data are licensed, so none are included; anyone who
+has them can run the same test locally (`--csv prices.csv`) or in the site, where the file stays in the browser.
 
 ## Results
 
@@ -59,6 +61,9 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
   There the design matters more: a network told the state but pinned to the analytic delta (2.390) loses to a free one told nothing (2.125).
 - **More instruments, other costs.** With a variance swap, the two-instrument network beats a tuned delta-vega hedge by 0.055 at
   10 bp; with fixed + impact costs a two-band network beats the tuned classical double band at every cost.
+- **On the real market: not proven.** On 6,828 windows of the US stock market (1928–2026, trailing vol within the training range) the
+  mixture network is 0.70 cheaper than tuned WW at 10 bp, but the 95% interval is [−0.10, 0.89]: 30 windows, all from 1929–37, 1987 and
+  2020, carry 84% of the weight in tuned WW's price. By CVaR 95 the two are level (0.05 worse, not significant), and since 1950 there is no saving.
 - **Seeds.** Over ten seeds the seed-to-seed sd of the price is 0.0003–0.009: the conclusions are not initialisation luck.
 <!-- results:end -->
 
@@ -114,7 +119,7 @@ rebalanced twice a day, and the networks of the harder-questions study below.
 the same paths at every cost level. Network numbers are means over the three seeds. 95% paired percentile bootstrap CIs
 (2,000 resamples) of those means; two-sided p-values from the bootstrap standard error; Holm (1979) correction within each
 table. The entropic price is split exactly into expected cost + expected hedging loss + aσ²/2 + tail. The sensitivity grid
-uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so intervals use a moving-block bootstrap (blocks of 30).
+uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so intervals use a moving-block bootstrap (blocks of 60).
 
 ## Thirteen harder questions (`python -m dhlab.advanced` → results/advanced.json)
 
@@ -163,7 +168,7 @@ src/dhlab/
   advanced.py    the ten harder questions → results/advanced.json
   symbolic.py    symbolic regression of the band (gplearn) → results/symbolic.json
   pathdep.py     Asian and up-and-out calls: analytic references, path-aware hedgers and networks
-  realdata.py    optional: every hedger on real S&P 500 windows (FRED API, in memory) → results/realdata.json (aggregates)
+  realdata.py    every hedger on the real US market since 1926, or on your own CSV → results/realdata.json (aggregates)
   extensions.py  information study (realised vol) and call spread → results/extensions.json
   export.py      weights → site/data/networks.json (plain JSON)
 site/            static site: index.html, tour.html (guided tour), js/engine.js (JS port), worker.js, app.js, note.js, advanced.js,
@@ -182,8 +187,8 @@ scripts/reproduce.sh          # 198 networks (most of a day on a laptop CPU), di
 ```
 
 Or step by step: `scripts/train_queue.sh scripts/jobs_all.txt 8`, `python -m dhlab.distill`, `python -m dhlab.study`,
-`python -m dhlab.extensions`, `python -m dhlab.advanced`, `python -m dhlab.export`, `pytest`. For the real-data test, get a free FRED API key and run
-`FRED_API_KEY=... python -m dhlab.realdata` before exporting.
+`python -m dhlab.extensions`, `python -m dhlab.advanced`, `python -m dhlab.export`, `pytest`. The real-data test is
+`python -m dhlab.realdata`; with your own prices, `python -m dhlab.realdata --csv prices.csv` (result in results/realdata_local.json, ignored by git).
 To view the site: `python scripts/serve.py` (a no-cache static server) or `python -m http.server -d site 8000`.
 
 ## The browser engine
@@ -202,7 +207,8 @@ that the realised-vol, shifted-band, spread and distilled hedgers give the same 
 - Under jumps the entropic risk is dominated by a few crash paths. Its intervals are wide and skewed, so read CVaR alongside it.
 - WW is an asymptotic result for small costs under GBM. At 30 bp it is outside the regime it was derived for (hence the tuned width).
 - The Heston parameters are published S&P 500 estimates, but nothing is fitted to option prices. The real-data test uses one
-  index, one quote convention (VIX or trailing vol, clipped to the 15–35% training range) and overlapping windows of one history.
+  market, one vol quote (trailing realised vol, no implied vol) and overlapping windows of one history, in which a few crashes decide
+  the entropic price; 70% of its windows are calmer than the 15–35% training range.
 - The exact optimum is computed only for GBM with known vol; elsewhere "optimal" is not available, only better or worse.
   The variance swap is marked with the physical Heston dynamics (no variance risk premium) and costs are an assumption.
 - The browser lab matches the Python study statistically, not path for path (different RNG); the hedgers themselves match path by path.

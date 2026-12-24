@@ -137,13 +137,11 @@ if E:
 
 if RD and RD.get("rows"):
     M = RD["meta"]
-    print(f"### Real S&P 500 windows ({M['first_window']} to {M['last_window']}, {M['n_windows']} overlapping 30-day windows)\n")
-    K = ["delta", "leland", "ww", "ww_tuned", "nn_gbm", "nn_heston", "nn_mixture", "rv_mixture", "distilled_common"]
-    rows = []
-    for r in RD["rows"]:
-        h = r["hedgers"]
-        rows.append([r["quote"], round(r["cost"] * 1e4), *[f"{h[k]['price']:.3f}" for k in K], saved(r["tests"]["nn_mixture_vs_ww_tuned"])])
-    table(["Quote", "Cost (bp)", "Delta", "Leland", "WW", "WW tuned", "Net GBM", "Net Heston", "Net mixture", "Net +RV mixture", "One rule", "Mixture net saved vs tuned WW"], rows)
+    print(f"### Real US stock market, {M['first_window']} to {M['last_window']} ({M['n_windows']} overlapping 30-day windows)\n")
+    K = ["delta", "ww", "ww_tuned", "nn_mixture", "rv_mixture", "distilled_common"]
+    for stat, key, title in (("price", "tests", "Entropic price"), ("cvar95", "tests_cvar95", "CVaR 95")):
+        table([title, "Cost (bp)", "Windows", "Delta", "WW", "WW tuned", "Net mixture", "Net +RV mixture", "One rule", "Mixture net saved vs tuned WW"],
+              [[r["sample"], round(r["cost"] * 1e4), r["n"], *[f"{r['hedgers'][k][stat]:.3f}" for k in K], saved(r[key]["nn_mixture_vs_ww_tuned"])] for r in RD["rows"]])
     print(RD["note"] + ".\n")
 
 AP = ROOT / "results" / "advanced.json"

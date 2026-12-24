@@ -5,6 +5,7 @@ import { drawChart, legend } from "./charts.js";
 import { bsDelta, bsPrice, nnBand, ruleBand, wwWidth, DT } from "./engine.js";
 import { FINDINGS } from "./findings.js";
 import { attachCSV } from "./csv.js";
+import { renderOwnData } from "./owndata.js";
 
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 export const f = (x, d = 2) => (!Number.isFinite(x) ? "–" : (x >= 0 ? "" : "−") + Math.abs(x).toFixed(d));
@@ -39,7 +40,7 @@ export function dataset(R, E) {
 
 export function renderNote(el, R, nets, E, RD, A) {
   const D = dataset(R, E);
-  D.RD = RD;
+  D.RD = RD; D.nets = nets;
   const n = R.config.n_paths.toLocaleString("en-US");
   const hasExt = !!E;
 
@@ -154,7 +155,7 @@ export function renderNote(el, R, nets, E, RD, A) {
   rebalanced twice a day (same budget, 3 seeds each), and compared with the classical hedgers at 10 bp. Leland's adjustment uses the actual rebalancing interval.</p>
   <div class="scroll"><table id="t5"></table></div>
 
-  <h3 id="fig-real">Out of sample: real S&amp;P 500 paths</h3>
+  <h3 id="fig-real">Out of sample: the real US stock market</h3>
   <div id="real-body"></div>
 
   <h2 id="hard">Thirteen harder questions</h2>
@@ -191,7 +192,7 @@ export function renderNote(el, R, nets, E, RD, A) {
     The variance swap is marked with the physical Heston dynamics (no variance risk premium), and its 5× cost rate is an assumption.</li>
     <li>Entropic risk under jumps is dominated by a few extreme paths. Its CIs are wide and skewed, so read CVaR alongside it.</li>
     <li>WW is an asymptotic small-cost result for exponential utility under GBM. At 30 bp it is well outside the regime it was derived for, which is why a tuned width is also reported.</li>
-    <li>The Heston parameters are published S&amp;P 500 estimates, but nothing here is fitted to option prices. ${D.RD ? "The real-data test covers one index, one quote convention at a time and overlapping windows of a single history." : "The study is run on simulated data; the real-data test is optional and was not run for this build."}</li>
+    <li>The Heston parameters are published S&amp;P 500 estimates, but nothing here is fitted to option prices. ${D.RD ? "The real-data test covers one market, one vol quote (trailing realised vol) and overlapping windows of a single history, in which a few crashes decide the entropic price." : "The study is run on simulated data; the real-data test is optional and was not run for this build."}</li>
     <li>The networks never see the Heston variance while the KMK band does, so KMK has an information advantage. Its band uses small-cost asymptotics and a frozen-v̄ approximation, not the exact Heston solution.</li>
     <li>The browser lab uses a JavaScript port of pfhedge's samplers with a different RNG. Its numbers match the Python study statistically (tested), not path for path; the hedgers themselves match path by path.</li>
   </ul>
@@ -268,7 +269,7 @@ scripts/reproduce.sh          # trains every network, runs both studies, exports
     tableObjectives(el.querySelector("#t3"), el.querySelector("#t3-note"), D, pick("t3-model"));
     tableCross(el.querySelector("#t2"), D);
     tableHorizons(el.querySelector("#t5"), D);
-    renderReal(el.querySelector("#real-body"), D);
+    if (!el.querySelector("#real-body").childElementCount) renderReal(el.querySelector("#real-body"), D);
     if (!el.querySelector("#adv-body").childElementCount) renderAdvanced(el.querySelector("#adv-body"), A);
     if (hasExt) tableInfo(el.querySelector("#t4"), D);
   };
@@ -523,26 +524,38 @@ function tableHorizons(t, D) {
     }).join("") + `</tbody>`;
 }
 
+const SAMPLE = { in_range: "Quote within 15–35% (primary)", all: "All windows, quote clipped", "1926-1949": "Primary, 1926–1949", "1950-1999": "Primary, 1950–1999", "2000 on": "Primary, 2000 on" };
 function renderReal(host, D) {
   const RD = D.RD;
+  host.innerHTML = `<div id="real-main"></div><div id="own-data"></div>`;
+  const main = host.querySelector("#real-main");
+  renderOwnData(host.querySelector("#own-data"), D.nets, D.R.distilled?.mixture?.refined, RD?.ww_scales);
   if (!RD) {
-    host.innerHTML = `<p class="hint">Not run in this build. <code>python -m dhlab.realdata</code> runs every hedger on historical S&amp;P 500 windows
-    fetched from the FRED API at run time (a free API key is needed). The index data are not redistributed: only aggregate hedging statistics are published.</p>`;
+    main.innerHTML = `<p class="hint">Not run in this build. <code>python -m dhlab.realdata</code> runs every hedger on the US stock market since 1926.</p>`;
     return;
   }
-  const keys = ["delta", "leland", "ww", "ww_tuned", "ww_rv", "nn_gbm", "nn_heston", "nn_mixture", "rv_mixture", "distilled_common"];
-  const M = RD.meta;
-  host.innerHTML = `<p>Every hedger is run on ${M.n_windows.toLocaleString("en-US")} overlapping 30-trading-day windows of the real S&amp;P 500
-  (${M.first_window} to ${M.last_window}), each rescaled to start at 100, with the at-the-money call sold on day 0. Two vol quotes known on day 0:
-  the VIX (implied, usually above what is then realised) and the trailing 21-day realised vol. Quotes are clipped to the 15–35% training range for all hedgers alike.
-  Intervals use a moving-block bootstrap (blocks of ${RD.block} windows) because the windows overlap. The networks never saw real data.</p>
+  const keys = ["delta", "ww", "ww_tuned", "nn_mixture", "rv_mixture", "distilled_common"], M = RD.meta;
+  const P = RD.rows.find((r) => r.sample === "in_range" && r.cost === RD.main_cost), a = saved(P.tests.nn_mixture_vs_ww_tuned), b = saved(P.tests_cvar95.nn_mixture_vs_ww_tuned);
+  const late = RD.rows.filter((r) => r.sample === "1950-1999" || r.sample === "2000 on"), pc = (x) => `${Math.round(100 * x)}%`;
+  const word = (s, good, bad, none) => (s.good ? good : s.bad ? bad : none);
+  main.innerHTML = `<p>The networks were trained on simulated paths only. Here every hedger runs on the US stock market itself: ${M.n_windows.toLocaleString("en-US")} overlapping
+  30-day windows from ${M.first_window.slice(0, 4)} to ${M.last_window.slice(0, 4)}, each rescaled to start at 100, with an at-the-money call sold on day 0. The series is the daily return of the US stocks on the three main exchanges,
+  weighted by value, net of the T-bill rate. The vol quote is the trailing 21-day realised vol.</p>
+  <p>Real markets are often calmer than the training range: in ${pc(M.share_below)} of the windows the quote is below 15%. The test fixed before the first run
+  therefore uses only the ${P.n.toLocaleString("en-US")} windows with a quote between 15% and 35%, at ${bp(RD.main_cost)} bp, with the mixture network against WW with a tuned width.</p>
+  <p><strong>${word(a, "The network is significantly cheaper.", "The network is significantly dearer.", "The result is not conclusive.")}</strong>
+  By price the network saves ${ciTxt(a)}. But the entropic price is ruled by crashes: ${RD.top} windows, all from ${P.worst_years.join(", ")}, carry ${pc(P.hedgers.ww_tuned.top_share)} of the weight in tuned WW's price.
+  By CVaR 95, the average loss in the worst 5% of windows, the network ${b.v >= 0 ? "saves" : "costs"} ${f(Math.abs(b.v), 3)} ${b.v >= 0 ? "" : "more "}(saving ${ciTxt(b)}), ${word(b, "a significant gain", "a significant loss", "indistinguishable from zero")}.
+  Taken on their own, the two eras since 1950 show price savings of ${late.map((r) => f(saved(r.tests.nn_mixture_vs_ww_tuned).v, 3)).join(" and ")}: no sign there of the edge seen in simulation.</p>
   <div class="scroll"><table id="t6"></table></div>
-  <p class="hint">${RD.note}.</p>`;
-  const t = host.querySelector("#t6");
-  t.innerHTML = `<thead><tr><th>Quote</th><th>Cost</th>${keys.map((k) => `<th>${NAME[k]}</th>`).join("")}<th>Mixture net saved vs tuned WW</th></tr></thead><tbody>` +
-    RD.rows.map((r, i) => {
-      const best = Math.min(...keys.map((k) => r.hedgers[k].price)), s = saved(r.tests.nn_mixture_vs_ww_tuned);
-      return `<tr${i % RD.costs.length === 0 ? ' class="grp"' : ""}><td>${i % RD.costs.length === 0 ? (r.quote === "vix" ? "VIX" : "Trailing 21d vol") : ""}</td><td>${Math.round(r.cost * 1e4)} bp</td>
-      ${keys.map((k) => `<td class="num ${r.hedgers[k].price === best ? "best" : ""}">${f(r.hedgers[k].price, 3)}</td>`).join("")}<td class="num ${cls(s)}">${ciTxt(s)}</td></tr>`;
-    }).join("") + `</tbody>`;
+  <p class="hint">Each cell: entropic price, then CVaR 95 in grey; lower is better. Intervals use a moving-block bootstrap (blocks of ${RD.block} windows) because the windows overlap;
+  with so few distinct crashes behind the price, even these intervals are optimistic, including those marked significant when all windows are used. ${RD.note}.</p>`;
+  const t = main.querySelector("#t6");
+  t.innerHTML = `<thead><tr><th style="text-align:left">Windows</th><th>Cost</th><th>Number</th>${keys.map((k) => `<th>${NAME[k]}</th>`).join("")}<th>Mixture net saved vs tuned WW: price</th><th>CVaR 95</th></tr></thead><tbody>` +
+    ["in_range", "all", "1926-1949", "1950-1999", "2000 on"].flatMap((s) => RD.rows.filter((r) => r.sample === s).map((r, i) => {
+      const best = Math.min(...keys.map((k) => r.hedgers[k].price)), x = saved(r.tests.nn_mixture_vs_ww_tuned), y = saved(r.tests_cvar95.nn_mixture_vs_ww_tuned);
+      return `<tr${i === 0 ? ' class="grp"' : ""}><td style="text-align:left">${i === 0 ? SAMPLE[s] : ""}</td><td>${bp(r.cost)} bp</td><td class="num">${r.n.toLocaleString("en-US")}</td>
+      ${keys.map((k) => `<td class="num ${r.hedgers[k].price === best ? "best" : ""}">${f(r.hedgers[k].price, 3)} <span class="sub2">${f(r.hedgers[k].cvar95, 3)}</span></td>`).join("")}
+      <td class="num ${cls(x)}">${ciTxt(x)}</td><td class="num ${cls(y)}">${ciTxt(y)}</td></tr>`;
+    })).join("") + `</tbody>`;
 }

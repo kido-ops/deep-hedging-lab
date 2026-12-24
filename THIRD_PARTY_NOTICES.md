@@ -1,5 +1,11 @@
 # Third-party notices
 
+## Kenneth R. French Data Library
+
+`dhlab.realdata` reads the daily US market factor from the [library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html)
+at run time. Copyright Eugene F. Fama and Kenneth R. French. The data are not redistributed: this repo and the site hold
+aggregate hedging statistics only.
+
 ## pfhedge
 
 This project depends on [pfhedge](https://github.com/pfnet-research/pfhedge)

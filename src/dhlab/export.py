@@ -61,7 +61,7 @@ def main() -> None:
         if res.exists():
             shutil.copy(res, out / name)
         elif name == "realdata.json":
-            # the real-data test needs a FRED API key; the site shows how to run it when absent
+            # the real-data test needs a download; the site shows how to run it when absent
             (out / name).write_text(json.dumps({"available": False}))
     print(f"exported {len(nets)} networks to {out}")
 

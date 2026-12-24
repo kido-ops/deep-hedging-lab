@@ -262,23 +262,30 @@ def test_distilled_band_is_delta_without_costs_and_ordered_with_costs():
     assert torch.all(lo < hi)
 
 
-def test_realdata_windows_from_mocked_fred(monkeypatch):
-    """The real-data test builds rescaled 30-day windows and day-0 quotes (no network access)."""
+def test_realdata_windows_and_parsers(tmp_path):
+    """French-format rows and a user's CSV give the same rescaled windows and trailing-vol quotes (no network access)."""
     import datetime
     import math
 
     from dhlab import realdata
 
-    days = [(datetime.date(2020, 1, 1) + datetime.timedelta(days=i)).isoformat() for i in range(120)]
-    px = {d: 3000 * math.exp(0.01 * math.sin(i)) for i, d in enumerate(days)}
-    vx = {d: 20.0 for d in days}
-    monkeypatch.setenv("FRED_API_KEY", "test")
-    monkeypatch.setattr(realdata, "fred", lambda series, key, start: px if series == "SP500" else vx)
-    spot, quotes, meta = realdata.windows("2020-01-01")
-    assert spot.shape == (120 - realdata.HIST_DAYS - 30, 31)
+    days = [datetime.date(2020, 1, 1) + datetime.timedelta(days=i) for i in range(160)]
+    ret = [round(0.8 * math.sin(i), 2) for i in range(160)]
+    text = "header line\n,Mkt-RF,SMB,HML,RF\n" + "\n".join(f"{d:%Y%m%d}, {x}, 0, 0, 0.01" for d, x in zip(days, ret)) + "\n\nCopyright"
+    dates, level = realdata.parse_french(text)
+    assert dates[0] == "2020-01-01" and len(dates) == 160
+    spot, quote, starts = realdata.windows(dates, level)
+    assert spot.shape == (160 - realdata.HIST_DAYS - 30, 31) and len(starts) == spot.size(0) == quote.size(0)
     assert torch.allclose(spot[:, 0], torch.full((spot.size(0),), 100.0))
-    assert torch.allclose(quotes["vix"], torch.full_like(quotes["vix"], 0.2))
-    assert meta["n_windows"] == spot.size(0)
+    k = 7  # the quote uses only the 21 returns known when the window starts
+    i = dates.index(starts[k])
+    known = level[: i + 1].log().diff()[-realdata.HIST_DAYS:]
+    assert abs(quote[k].item() - known.std().item() * math.sqrt(250)) < 1e-6
+    assert abs(spot[k, 30].item() - 100 * (level[i + 30] / level[i]).item()) < 1e-4
+    path = tmp_path / "mine.csv"
+    path.write_text("Date,Open,Close\n" + "\n".join(f"{d},1,{v}" for d, v in zip(dates, level.tolist())) + "\n2020-07-01,1,.\n")
+    d2, l2 = realdata.read_csv(str(path))
+    assert d2 == dates and torch.allclose(l2, level)
 
 
 def test_kmk_band_reduces_to_ww_without_vol_of_vol():

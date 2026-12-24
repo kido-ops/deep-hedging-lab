@@ -172,12 +172,14 @@ const SLIDES = [
     visual: "breaks",
   },
   {
-    id: "real", chap: "Out of sample", title: "On real S&P 500 paths.", when: () => !!(RD && RD.rows),
-    body: () => `<p>Everything so far was simulated. Here every hedger runs on ${RD.meta.n_windows.toLocaleString("en-US")} real 30-day windows of the S&amp;P 500
-      (${RD.meta.first_window.slice(0, 4)}–${RD.meta.last_window.slice(0, 4)}), with the VIX as the volatility estimate. The networks never saw real data.</p>`,
+    id: "real", chap: "Out of sample", title: "On the real stock market.", when: () => !!(RD && RD.rows),
+    body: () => `<p>Everything so far was simulated. Here every hedger runs on ${realRow().n.toLocaleString("en-US")} real 30-day windows of the US stock market
+      (${realRow().first.slice(0, 4)}–${realRow().last.slice(0, 4)}). The networks never saw real data.</p>
+      <p>Two scores tell different stories. The price is ruled by a few crashes, where the network does better. The average loss in the worst 5% of windows is about the same for everyone.</p>`,
     take: () => {
-      const s = RD.rows.find((r) => r.quote === "vix" && r.cost === 0.001).tests.nn_mixture_vs_ww_tuned;
-      return s.sig === -1 ? "The mixed-trained network is still significantly cheaper than the tuned classic band." : s.sig === 1 ? "On real paths the tuned classic band is significantly cheaper: the simulated edge does not carry over." : "On real paths the difference is within noise.";
+      const s = realRow().tests.nn_mixture_vs_ww_tuned;
+      return s.sig === -1 ? "On real paths the network is still significantly cheaper than the tuned classic band." : s.sig === 1 ? "On real paths the tuned classic band is significantly cheaper: the simulated edge does not carry over."
+        : `Not proven: ${Math.round(100 * realRow().hedgers.ww_tuned.top_share)}% of the weight in the classic band's price sits in ${RD.top} windows, so chance cannot be ruled out.`;
     },
     visual: "real",
   },
@@ -462,13 +464,15 @@ function breaksVisual(vis) {
     <div class="t-cap"><span>Positive = cheaper than the classic band · 10 bp cost · 100,000 paths per column</span></div>`;
 }
 
+function realRow() { return RD.rows.find((r) => r.sample === "in_range" && r.cost === RD.main_cost); }
 function realVisual(vis) {
-  const row = RD.rows.find((r) => r.quote === "vix" && r.cost === 0.001);
+  const row = realRow();
   const ks = [["delta", "Daily delta"], ["ww", "Classic band"], ["ww_tuned", "Classic band, tuned"], ["nn_mixture", "Neural band (mixed-trained)"], ["distilled_common", "Two-line rule"]];
-  const vals = ks.map(([k]) => row.hedgers[k].price), lo = Math.min(...vals) * 0.98, hi = Math.max(...vals);
-  vis.innerHTML = `<div class="t-fig-h"><b>Price on real S&amp;P 500 windows, VIX as the vol · lower is better</b></div>
-    ${ks.map(([k, l]) => `<div class="t-hbar"><span>${l}</span><span class="bar"><span class="${k.startsWith("nn") || k === "distilled_common" ? "nn" : ""}" style="width:${(100 * (row.hedgers[k].price - lo)) / (hi - lo)}%"></span></span><span class="pc">${row.hedgers[k].price.toFixed(3)}</span></div>`).join("")}
-    <div class="t-cap"><span>Bars start at ${lo.toFixed(2)} · S&amp;P 500 data © S&amp;P Dow Jones Indices via FRED; only aggregate results are shown</span></div>`;
+  const hi = Math.max(...ks.flatMap(([k]) => [row.hedgers[k].price, row.hedgers[k].cvar95]));
+  const bars = (stat) => ks.map(([k, l]) => `<div class="t-hbar"><span>${l}</span><span class="bar"><span class="${k.startsWith("nn") || k === "distilled_common" ? "nn" : ""}" style="width:${(100 * row.hedgers[k][stat]) / hi}%"></span></span><span class="pc">${row.hedgers[k][stat].toFixed(2)}</span></div>`).join("");
+  vis.innerHTML = `<div class="t-fig-h"><b>Price (ruled by a few crashes) · lower is better</b></div>${bars("price")}
+    <div class="t-fig-h" style="margin-top:18px"><b>Average loss in the worst 5% of windows · lower is better</b></div>${bars("cvar95")}
+    <div class="t-cap"><span>Bars start at zero · 10 bp cost · Data: Kenneth R. French Data Library, © Fama and French; only aggregate results are shown</span></div>`;
 }
 
 function ctaVisual(vis) {

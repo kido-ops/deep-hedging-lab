@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not i
 
 def run_node(script: str, payload: dict) -> dict:
     code = f"import * as E from '{ENGINE}';\nconst P = {json.dumps(payload)};\n{script}"
-    out = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, check=True)
+    out = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, check=True)
     return json.loads(out.stdout)
 
 

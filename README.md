@@ -1,5 +1,7 @@
 # Deep Hedging Lab
 
+**[Live site](https://deep-hedging-lab.vercel.app)** · **[Two-minute guided tour](https://deep-hedging-lab.vercel.app/tour.html)**
+
 **Does a neural hedger beat Black-Scholes delta and Whalley-Wilmott, and what happens when it is trained on the wrong model?**
 
 A systematic study of hedging a short European call (and a call spread) under proportional transaction costs, Merton jumps

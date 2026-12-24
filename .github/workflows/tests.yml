@@ -33,4 +33,4 @@ jobs:
           cmp results/results.json site/data/results.json
           cmp results/extensions.json site/data/extensions.json
           cmp results/distilled.json site/data/distilled.json
-          if [ -f results/realdata.json ]; then cmp results/realdata.json site/data/realdata.json; fi
+          for f in realdata advanced walkforward; do cmp results/$f.json site/data/$f.json; done

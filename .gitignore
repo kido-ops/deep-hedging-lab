@@ -8,3 +8,4 @@ logs/
 .vercel
 results/heston_optimum.npz
 results/realdata_local.json
+.env*

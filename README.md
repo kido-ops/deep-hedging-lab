@@ -111,7 +111,7 @@ the same paths at every cost level. Network numbers are means over the three see
 table. The entropic price is split exactly into expected cost + expected hedging loss + aσ²/2 + tail. The sensitivity grid
 uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so intervals use a moving-block bootstrap (blocks of 30).
 
-## Ten harder questions (`python -m dhlab.advanced` → results/advanced.json)
+## Thirteen harder questions (`python -m dhlab.advanced` → results/advanced.json)
 
 1. **Exact optimum.** Under GBM the best possible hedge is computable: exponential utility separates the problem from wealth, and
    dynamic programming over (log-moneyness, position) with Gauss-Hermite expectations gives the optimal no-trade band and price
@@ -134,6 +134,13 @@ uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so in
    GRU that reads every daily return (`GRUBand`). Does memory pay where the market is not Markov?
 10. **Symbolic rule.** Genetic programming (gplearn) searches the *form* of the band formula on the same states the two-line rule
    is fitted to; its constants are then tuned on the hedging goal like the two-line rule's (`symbolic.py` → results/symbolic.json).
+11. **Optimum under Heston.** The exact optimum with the variance observed, by dynamic programming over (price, variance,
+   position) (`optimal.solve_heston`, cached in results/heston_optimum.npz by `scripts/solve_heston.py`), against the network,
+   a network that sees the variance, and the KMK band.
+12. **Path-dependent claims.** An Asian call and an up-and-out call (`pathdep.py`): a network told the path state, one without
+   it, and a GRU that must rebuild it from the returns. Analytic references: Levy's moment matching and the method of images
+   with the Broadie–Glasserman–Kou correction; the barrier formula and the Heston simulator are checked against QuantLib in the tests.
+13. **Training budget.** The three rough-vol networks retrained at 500–8,000 steps: did the GRU only need more training?
 
 ## Repository
 
@@ -150,6 +157,7 @@ src/dhlab/
   optimal.py     exact optimal band and price under GBM by dynamic programming
   advanced.py    the ten harder questions → results/advanced.json
   symbolic.py    symbolic regression of the band (gplearn) → results/symbolic.json
+  pathdep.py     Asian and up-and-out calls: analytic references, path-aware hedgers and networks
   realdata.py    optional: every hedger on real S&P 500 windows (FRED API, in memory) → results/realdata.json (aggregates)
   extensions.py  information study (realised vol) and call spread → results/extensions.json
   export.py      weights → site/data/networks.json (plain JSON)
@@ -165,7 +173,7 @@ results/       results.json, results.md
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev,symbolic]'
-scripts/reproduce.sh          # 135 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
+scripts/reproduce.sh          # 192 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
 ```
 
 Or step by step: `scripts/train_queue.sh scripts/jobs_all.txt 8`, `python -m dhlab.distill`, `python -m dhlab.study`,
@@ -214,6 +222,7 @@ that the realised-vol, shifted-band, spread and distilled hedgers give the same 
 - Horvath, Teichmann, Žurič (2021). *Deep hedging under rough volatility*. Risks 9(7), 138. arXiv:2102.01962
 - Koza (1992). *Genetic Programming*. MIT Press.
 - Lakshminarayanan, Pritzel, Blundell (2017). *Simple and scalable predictive uncertainty estimation using deep ensembles*. NeurIPS 30. arXiv:1612.01474
+- Levy (1992). *Pricing European average rate currency options*. J. International Money and Finance 11(5), 474–491.
 - Lütkebohmert, Schmidt, Sester (2022). *Robust deep hedging*. Quantitative Finance 22(8), 1465–1480. arXiv:2106.10024
 - He, Sutter, Gonon (2025). *Distributional adversarial attacks and training in deep hedging*. NeurIPS 2025. arXiv:2508.14757
 - Ruf, Wang (2020). *Neural networks for option pricing and hedging: a literature review*. J. Computational Finance. arXiv:1911.05620
@@ -221,6 +230,7 @@ that the realised-vol, shifted-band, spread and distilled hedgers give the same 
 - Merton (1976). *Option pricing when underlying stock returns are discontinuous*. J. Financial Economics 3, 125–144
 - Heston (1993). *A closed-form solution for options with stochastic volatility*. Review of Financial Studies 6(2), 327–343
 - Andersen (2008). *Simple and efficient simulation of the Heston stochastic volatility model*. J. Computational Finance 11(3)
+- Broadie, Glasserman, Kou (1997). *A continuity correction for discrete barrier options*. Mathematical Finance 7(4), 325–349.
 - Clewlow, Hodges (1997). *Optimal delta-hedging under transactions costs*. JEDC 21(8–9), 1353–1376
 - Korn (1998). *Portfolio optimisation with strictly positive transaction costs and impulse control*. Finance and Stochastics 2(2), 85–114
 - Almgren, Chriss (2001). *Optimal execution of portfolio transactions*. Journal of Risk 3(2), 5–39

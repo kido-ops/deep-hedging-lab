@@ -11,7 +11,7 @@ license = { text = "MIT" }
 dependencies = ["pfhedge==0.23.0", "torch>=2.1", "numpy>=1.26,<2"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "QuantLib>=1.30"]  # QuantLib: independent checks of the barrier formula and the Heston simulator
 symbolic = ["gplearn==0.4.2", "scikit-learn>=1.5,<1.6"]  # gplearn 0.4.3 needs scikit-learn 1.8 and NumPy 2, which pfhedge 0.23 does not support
 
 [tool.setuptools.packages.find]

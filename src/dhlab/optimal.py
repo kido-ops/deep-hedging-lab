@@ -126,3 +126,115 @@ class OptimalBand(Hedger):
     def step(self, log_moneyness, tau, vol, cost, prev, rv=None):
         t = int(round(N_STEPS - tau[0].item() / DT))
         return clamp(prev, self._interp(self.lo, log_moneyness, t), self._interp(self.hi, log_moneyness, t))
+
+
+# ---------------------------------------------------------------- Heston: the optimum with the variance observed
+# The same recursion with the variance as a second state variable. The hedger observes v_t (as the
+# Kallsen-Muhle-Karbe band does), so this is the best any hedger can do, including one that sees v.
+# One day of the variance and the log-price is an Euler step with full truncation, its two
+# Gaussians integrated by a tensor Gauss-Hermite rule; J is interpolated bilinearly in
+# (log-moneyness, sqrt variance). Indifference price J(0, 0, v0, 0) / a.
+HX_HALF = 0.6
+HNX = 601
+HSV = (0.02, 0.62)  # grid in sqrt(v): 0.2 (v0 = 0.04) is a node
+HNV = 41
+HNY = 241
+H_GH = 8
+
+
+@dataclass
+class HestonSolution:
+    price: float
+    x: np.ndarray  # (NX,)
+    sv: np.ndarray  # (NV,) sqrt-variance grid
+    lower: np.ndarray  # (n_steps, NX, NV)
+    upper: np.ndarray
+    cost: float
+
+
+def solve_heston(cost: float, vol: float = 0.2, kappa: float | None = None, xi: float | None = None, rho: float | None = None,
+                 n_steps: int = N_STEPS, dt: float = DT, a: float = RISK_AVERSION,
+                 nx: int = HNX, nv: int = HNV, ny: int = HNY, n_gh: int = H_GH) -> HestonSolution:
+    from .markets import HESTON_KAPPA, HESTON_RHO, HESTON_XI
+    kappa = HESTON_KAPPA if kappa is None else kappa
+    xi = HESTON_XI if xi is None else xi
+    rho = HESTON_RHO if rho is None else rho
+    theta = vol**2
+    f64 = torch.float64
+    x = torch.linspace(-HX_HALF, HX_HALF, nx, dtype=f64)
+    sv = torch.linspace(*HSV, nv, dtype=f64)
+    v = sv.square()
+    y = torch.linspace(*Y_RANGE, ny, dtype=f64)
+    s = STRIKE * x.exp()
+    dx, dsv = (x[1] - x[0]).item(), (sv[1] - sv[0]).item()
+    z, w = np.polynomial.hermite_e.hermegauss(n_gh)
+    logw = torch.tensor(np.log(w / w.sum()), dtype=f64)
+    zt = torch.tensor(z, dtype=f64)
+    J = (a * (s - STRIKE).clamp(min=0.0))[:, None, None].expand(nx, nv, ny).clone()
+    lowers, uppers = [], []
+    sq = math.sqrt(dt)
+    for _ in range(n_steps):
+        G = torch.full((nx, nv, ny), -math.inf, dtype=f64)
+        for i in range(n_gh):  # variance shock
+            vn = (v + kappa * (theta - v) * dt + xi * v.sqrt() * sq * zt[i]).clamp(min=0.0)
+            pv = ((vn.sqrt() - HSV[0]) / dsv).clamp(0, nv - 1 - 1e-9)
+            iv0 = pv.long()
+            fv = (pv - iv0)[None, :, None]
+            for j in range(n_gh):  # independent part of the price shock
+                ret = -0.5 * v * dt + v.sqrt() * sq * (rho * zt[i] + math.sqrt(1 - rho**2) * zt[j])  # (NV,)
+                xn = x[:, None] + ret[None, :]  # (NX, NV)
+                px = ((xn - x[0]) / dx).clamp(0, nx - 1 - 1e-9)
+                ix0 = px.long()
+                fx = (px - ix0)[..., None]
+                ivb = iv0[None, :].expand(nx, nv)
+                Jn = ((1 - fx) * ((1 - fv) * J[ix0, ivb] + fv * J[ix0, ivb + 1])
+                      + fx * ((1 - fv) * J[ix0 + 1, ivb] + fv * J[ix0 + 1, ivb + 1]))
+                gain = (s[:, None] * (ret[None, :].exp() - 1.0))[..., None] * y
+                G = torch.logaddexp(G, logw[i] + logw[j] - a * gain + Jn)
+        acs = (a * cost * s)[:, None, None]
+        below = acs * y + torch.cummin(G - acs * y, dim=2).values
+        above = -acs * y + torch.cummin((G + acs * y).flip(2), dim=2).values.flip(2)
+        J = torch.minimum(below, above)
+        g2 = G.reshape(nx * nv, ny).numpy()
+        ac2 = acs.expand(nx, nv, 1).reshape(nx * nv, 1).numpy()
+        yn = y.numpy()
+        lowers.append(_argmin_refined(g2 + ac2 * yn, yn).reshape(nx, nv))
+        uppers.append(_argmin_refined(g2 - ac2 * yn, yn).reshape(nx, nv))
+    # J(0, x = 0, sqrt v = vol, y = 0): linear interpolation along x, then sqrt v, then y
+    xs, svs = x.numpy(), sv.numpy()
+    ix = int(np.searchsorted(xs, 0.0)) - 1
+    fx = (0.0 - xs[ix]) / (xs[ix + 1] - xs[ix])
+    plane = (1 - fx) * J[ix].numpy() + fx * J[ix + 1].numpy()  # (NV, NY)
+    iv = int(np.searchsorted(svs, vol)) - 1
+    fv = (vol - svs[iv]) / (svs[iv + 1] - svs[iv])
+    line = (1 - fv) * plane[iv] + fv * plane[iv + 1]  # (NY,)
+    price = float(np.interp(0.0, yn, line)) / a
+    return HestonSolution(price, xs, svs, np.array(lowers[::-1]), np.array(uppers[::-1]), cost)
+
+
+class OptimalBandHeston(Hedger):
+    """Plays the solved Heston optimum; observes the variance (rollout passes sqrt(v_t) as ``vol``)."""
+
+    name = "optimal"
+    observes_var = True
+
+    def __init__(self, sol: HestonSolution) -> None:
+        super().__init__()
+        self.sol = sol
+        self.register_buffer("x", torch.tensor(sol.x, dtype=torch.float32))
+        self.register_buffer("sv", torch.tensor(sol.sv, dtype=torch.float32))
+        self.register_buffer("lo", torch.tensor(sol.lower, dtype=torch.float32))
+        self.register_buffer("hi", torch.tensor(sol.upper, dtype=torch.float32))
+
+    def _interp(self, table: Tensor, lm: Tensor, sv: Tensor, t: int) -> Tensor:
+        px = ((lm - self.x[0]) / (self.x[1] - self.x[0])).clamp(0, len(self.x) - 1 - 1e-6)
+        pv = ((sv - self.sv[0]) / (self.sv[1] - self.sv[0])).clamp(0, len(self.sv) - 1 - 1e-6)
+        ix, iv = px.long(), pv.long()
+        fx, fv = px - ix, pv - iv
+        tb = table[t]
+        return ((1 - fx) * ((1 - fv) * tb[ix, iv] + fv * tb[ix, iv + 1])
+                + fx * ((1 - fv) * tb[ix + 1, iv] + fv * tb[ix + 1, iv + 1]))
+
+    def step(self, log_moneyness, tau, vol, cost, prev, rv=None):
+        t = int(round(N_STEPS - tau[0].item() / DT))
+        return clamp(prev, self._interp(self.lo, log_moneyness, vol, t), self._interp(self.hi, log_moneyness, vol, t))

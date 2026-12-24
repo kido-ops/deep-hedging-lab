@@ -480,7 +480,7 @@ def rollout(
     """
     n, n_steps = spot.size(0), spot.size(1) - 1
     observes = getattr(hedger, "observes_var", False)
-    if observes and var is None:
+    if (observes or getattr(hedger, "uses_true_var", False)) and var is None:
         raise ValueError(f"{hedger.name} needs the variance path")
     vol_t = torch.as_tensor(vol, dtype=spot.dtype).expand(n)
     cost_t = torch.as_tensor(cost, dtype=spot.dtype).expand(n)
@@ -496,7 +496,8 @@ def rollout(
         lm = (spot[:, t] / STRIKE).log()
         tau = torch.full((n,), (n_steps - t) * dt, dtype=spot.dtype)
         quote = var[:, t].clamp(min=1e-8).sqrt() if observes else vol_t
-        prev = hedger.step(lm, tau, quote, cost_t, prev, rv=rv2.sqrt())
+        rv = var[:, t].clamp(min=1e-8).sqrt() if getattr(hedger, "uses_true_var", False) else rv2.sqrt()
+        prev = hedger.step(lm, tau, quote, cost_t, prev, rv=rv)
         units.append(prev)
     units.append(prev)
     return torch.stack(units, dim=1)

@@ -19,6 +19,11 @@ Holm-adjusted tests within each table.
 9. ensemble    - the ten seeds played as one policy (average band edges) against each seed alone.
 10. symbolic   - a formula whose form was found by symbolic regression (dhlab.symbolic) against
                  the fixed-form two-line rule, the network and the exact optimum.
+11. heston_optimum - the exact optimum under Heston (variance observed; dhlab.optimal.solve_heston)
+                 against the networks that do and do not see the variance and the KMK band.
+12. path       - path-dependent claims (Asian, up-and-out; dhlab.pathdep): a network told the path
+                 state, one without it, and a GRU that must rebuild it.
+13. budget     - training-budget curve: the three rough-volatility networks at 500 to 8,000 steps.
 """
 from __future__ import annotations
 
@@ -78,7 +83,8 @@ def play(hedgers: dict, spot, quote, cost, fixed=0.0, impact=0.0, product=None, 
     pl, cp, un = {}, {}, {}
     kw = {"product": product} if product is not None else {}
     for k, h in hedgers.items():
-        u = rollout(h, spot, quote, cost, var=var if getattr(h, "observes_var", False) else None)
+        sees = getattr(h, "observes_var", False) or getattr(h, "uses_true_var", False)
+        u = rollout(h, spot, quote, cost, var=var if sees else None)
         un[k] = u
         cp[k] = trade_costs(spot, u, cost, fixed, impact)
         pl[k] = general_pl(spot, u, cost, fixed=fixed, impact=impact, **kw)
@@ -447,6 +453,140 @@ def symbolic(n_paths: int, n_boot: int) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- 11. exact optimum under Heston
+HESTON_OPT = RESULTS / "heston_optimum.npz"
+
+
+def heston_optimum(n_paths: int, n_boot: int) -> dict:
+    import numpy as np
+    from .optimal import HestonSolution, OptimalBandHeston
+    if not HESTON_OPT.exists():
+        return {}
+    z = np.load(HESTON_OPT)
+    spot, var = Market("heston", 0.2).simulate_with_var(n_paths, generator_seed=20_090)
+    nn, sv = nets("heston"), nets("heston", "sv")
+    out, fam = {"rows": []}, []
+    for cost in COSTS:
+        k = f"{cost:g}"
+        if f"price_{k}" not in z:
+            continue
+        sol = HestonSolution(float(z[f"price_{k}"]), z["x"], z["sv"], z[f"lower_{k}"], z[f"upper_{k}"], cost)
+        hedgers = {"ww": WhalleyWilmott(), "ww_tuned": WhalleyWilmott(scale=tuned_ww_scale("heston", cost)),
+                   "kmk": KMKBand(0.04, HESTON_KAPPA, HESTON_XI, HESTON_RHO), "optimal": OptimalBandHeston(sol), **nn, **sv}
+        pl, cp, un = play(hedgers, spot, 0.2, cost, var=var)
+        boot = Boot(pl, n_boot=n_boot, seed=211)
+        groups = {"ww": ["ww"], "ww_tuned": ["ww_tuned"], "kmk": ["kmk"], "nn": list(nn), "nn_sv": list(sv), "optimal": ["optimal"]}
+        row = {"cost": cost, "grid_price": r(sol.price), "hedgers": table(pl, cp, un, boot, groups), "tests": {}}
+        h = row["hedgers"]
+        gap = h["ww"]["price"] - h["optimal"]["price"]
+        row["capture"] = {g: r((h["ww"]["price"] - h[g]["price"]) / gap, 3) if gap > 0 else None
+                          for g in ("ww_tuned", "kmk", "nn", "nn_sv") if g in h}
+        for a, b in (("nn", "optimal"), ("nn_sv", "optimal"), ("nn_sv", "nn"), ("kmk", "optimal")):
+            if groups[a] and groups[b]:
+                row["tests"][f"{a}_vs_{b}"] = test(boot, groups[a], groups[b], family=fam)
+        out["rows"].append(row)
+        if cost == MAIN_COST:  # the optimal band at three variance levels, 15 days left, against the blind network's
+            x = torch.linspace(-0.08, 0.08, 81)
+            ob, t, left = OptimalBandHeston(sol), 15, 15
+            tau, c = torch.full_like(x, left / 250), torch.full_like(x, cost)
+            out["bands"] = {"x": rl(x.tolist()), "days_left": left, "levels": []}
+            for svl in (0.14, 0.2, 0.28):
+                svt = torch.full_like(x, svl)
+                out["bands"]["levels"].append({"sv": svl, "lo": rl(ob._interp(ob.lo, x, svt, t).tolist()), "hi": rl(ob._interp(ob.hi, x, svt, t).tolist())})
+            if nn:
+                with torch.no_grad():
+                    lo, hi = next(iter(nn.values())).band(x, tau, torch.full_like(x, 0.2), c)
+                out["bands"]["nn_lo"], out["bands"]["nn_hi"] = rl(lo.tolist()), rl(hi.tolist())
+        print(f"heston optimum c={cost}: grid {sol.price:.4f} " + " ".join(f"{g} {v['price']:.4f}" for g, v in h.items())
+              + f" capture {row['capture']}", flush=True)
+    holm(fam)
+    return out
+
+
+# ---------------------------------------------------------------- 12. path-dependent claims
+@torch.no_grad()
+def play_path(hedgers: dict, spot, cost, product):
+    from .pathdep import rollout_path
+    pl, cp, un = {}, {}, {}
+    for k, h in hedgers.items():
+        u = rollout_path(h, spot, 0.2, cost, product)
+        un[k], cp[k] = u, trade_costs(spot, u, cost)
+        pl[k] = general_pl(spot, u, cost, product=product)
+    return pl, cp, un
+
+
+@lru_cache(maxsize=None)
+def tuned_path_ww(product_name: str, cost: float) -> float:
+    from .pathdep import PATH_PRODUCTS, PathWW
+    prod = PATH_PRODUCTS[product_name]
+    spot = Market("gbm", 0.2).simulate(TUNE_PATHS, generator_seed=5100)
+    risks = {k: entropic(play_path({"w": PathWW(prod, k)}, spot, cost, prod)[0]["w"]).item() for k in WW_SCALES}
+    return min(risks, key=risks.get)
+
+
+def path(n_paths: int, n_boot: int) -> dict:
+    from .pathdep import PATH_PRODUCTS, PathDelta, PathWW
+    out, fam = [], []
+    for pi, (pname, prod) in enumerate(PATH_PRODUCTS.items()):
+        spot = Market("gbm", 0.2).simulate(n_paths, generator_seed=20_100 + pi)
+        told, markov, gru = (nets("gbm", v, pname) for v in ("told", "markov", "gru"))
+        for cost in COSTS:
+            hedgers = {"delta": PathDelta(prod), "ww": PathWW(prod), "ww_tuned": PathWW(prod, tuned_path_ww(pname, cost)),
+                       **told, **markov, **gru}
+            pl, cp, un = play_path(hedgers, spot, cost, prod)
+            boot = Boot(pl, n_boot=n_boot, seed=212 + pi)
+            groups = {"delta": ["delta"], "ww": ["ww"], "ww_tuned": ["ww_tuned"], "told": list(told), "markov": list(markov), "gru": list(gru)}
+            row = {"product": pname, "cost": cost, "hedgers": table(pl, cp, un, boot, groups), "tests": {}}
+            h = row["hedgers"]
+            if all(g in h for g in ("told", "markov", "gru")):
+                gap = h["markov"]["price"] - h["told"]["price"]
+                row["recovered"] = r((h["markov"]["price"] - h["gru"]["price"]) / gap, 3) if gap > 0 else None
+            for a, b in (("gru", "markov"), ("told", "gru"), ("told", "ww_tuned"), ("gru", "ww_tuned")):
+                if groups[a] and groups[b]:
+                    row["tests"][f"{a}_vs_{b}"] = test(boot, groups[a], groups[b], family=fam)
+            out.append(row)
+            print(f"path {pname} c={cost}: " + " ".join(f"{g} {v['price']:.3f}" for g, v in h.items()) + f" recovered {row.get('recovered')}", flush=True)
+    holm(fam)
+    return out
+
+
+# ---------------------------------------------------------------- 13. training budget (rough volatility)
+BUDGETS = [500, 1000, 2000, 4000, 8000]
+
+
+def budget(n_paths: int, n_boot: int) -> dict:
+    from .train import DEFAULT_STEPS
+    spot = Market("rbergomi", 0.2).simulate(n_paths, generator_seed=20_060)  # the memory section's paths
+    out, fam = [], []
+    for cost in (MAIN_COST, 0.003):
+        hedgers, groups = {"ww": WhalleyWilmott()}, {"ww": ["ww"]}
+        for steps in BUDGETS:
+            for v in ("base", "rv", "gru"):
+                ks = []
+                for sd in SEEDS:
+                    if model_path("rbergomi", sd, v, steps=steps).exists():
+                        k = f"{v}_b{steps}_s{sd}"
+                        hedgers[k] = load_net("rbergomi", sd, v, steps=steps)
+                        ks.append(k)
+                if ks:
+                    groups[f"{v}_b{steps}"] = ks
+        pl, cp, un = play(hedgers, spot, 0.2, cost)
+        boot = Boot(pl, n_boot=n_boot, seed=213)
+        tab = table(pl, cp, un, boot, groups)
+        rows = []
+        for steps in BUDGETS:
+            row = {"steps": steps, "default": steps == DEFAULT_STEPS, "hedgers": {v: tab.get(f"{v}_b{steps}") for v in ("base", "rv", "gru")}, "tests": {}}
+            for a, b in (("gru", "base"), ("gru", "rv")):
+                ga, gb = groups.get(f"{a}_b{steps}"), groups.get(f"{b}_b{steps}")
+                if ga and gb:
+                    row["tests"][f"{a}_vs_{b}"] = test(boot, ga, gb, family=fam)
+            rows.append(row)
+        out.append({"cost": cost, "ww": tab["ww"], "rows": rows})
+        print(f"budget c={cost}: " + " | ".join(f"{x['steps']}: " + " ".join(f"{v} {d['price']:.3f}" for v, d in x["hedgers"].items() if d) for x in rows), flush=True)
+    holm(fam)
+    return out
+
+
 def finite(x):
     """NaN or infinity -> None, so the JSON stays valid for the site."""
     if isinstance(x, dict):
@@ -458,7 +598,8 @@ def finite(x):
 
 SECTIONS = {"optimum": optimum, "rough": rough, "digital": digital, "fixed_costs": fixed_costs,
             "two_instruments": two_instruments, "adversarial": adversarial, "seeds": seeds,
-            "memory": memory, "ensemble": ensemble, "symbolic": symbolic}
+            "memory": memory, "ensemble": ensemble, "symbolic": symbolic,
+            "heston_optimum": heston_optimum, "path": path, "budget": budget}
 
 
 def main() -> None:

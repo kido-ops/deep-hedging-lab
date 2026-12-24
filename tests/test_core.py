@@ -392,3 +392,82 @@ def test_symbolic_evaluator_and_infix():
     spot = Market("gbm").simulate(100, generator_seed=7)
     u = rollout(rule, spot, 0.2, 0.0)
     assert torch.allclose(u, rollout(BSDelta(), spot, 0.2, 0.0), atol=1e-6)  # zero cost: delta
+
+
+# ---------------------------------------------------------------- path-dependent claims, Heston optimum, QuantLib checks
+def test_asian_and_barrier_references_match_monte_carlo():
+    from dhlab.pathdep import ASIAN, UOC, PathState, reference
+    spot = Market("gbm").simulate(200_000, generator_seed=11).double()
+    n = len(spot)
+    st = lambda: PathState(spot[:, 0], torch.zeros(n, dtype=torch.float64), torch.ones(n, dtype=torch.bool), 0, 30, 1 / 250)  # noqa: E731
+    vol = torch.full((n,), 0.2, dtype=torch.float64)
+    for prod, tol in ((ASIAN, 0.01), (UOC, 0.03)):  # moment matching vs the discrete-barrier correction
+        price = reference(prod, st(), vol)[0][0].item()
+        mc = prod.payoff(spot).mean().item()
+        assert abs(price / mc - 1) < tol, (prod.name, price, mc)
+
+
+def test_path_rollout_tracks_the_state_and_dead_barrier_paths_hold_nothing():
+    from dhlab.pathdep import UOC, PathDelta, rollout_path
+    spot = Market("gbm").simulate(3000, generator_seed=12)
+    u = rollout_path(PathDelta(UOC), spot, 0.2, 0.0, UOC)
+    dead = (spot[:, 1:30].cummax(1).values >= UOC.barrier)  # dead after fixing t
+    assert dead.any()
+    assert (u[:, 1:30][dead] == 0).all()
+
+
+def test_path_gru_is_deterministic_across_rollouts():
+    from dhlab.pathdep import ASIAN, PathGRU, rollout_path
+    torch.manual_seed(3)
+    net = PathGRU(ASIAN).eval()
+    spot = Market("gbm").simulate(100, generator_seed=13)
+    with torch.no_grad():
+        assert torch.equal(rollout_path(net, spot, 0.2, 0.001, ASIAN), rollout_path(net, spot, 0.2, 0.001, ASIAN))
+
+
+def test_heston_optimum_small_grid_runs_and_is_played_with_the_variance():
+    from dhlab.optimal import OptimalBandHeston, solve_heston
+    sol = solve_heston(0.001, nx=61, nv=11, ny=61, n_gh=3)
+    assert 2.0 < sol.price < 4.5
+    spot, var = Market("heston").simulate_with_var(500, generator_seed=14)
+    u = rollout(OptimalBandHeston(sol), spot, 0.2, 0.001, var=var)
+    assert torch.isfinite(u).all()
+
+
+def _ql():
+    return pytest.importorskip("QuantLib")
+
+
+def test_barrier_formula_matches_quantlib():
+    ql = _ql()
+    from dhlab.pathdep import uoc_price
+    today = ql.Date(2, 1, 2026)
+    ql.Settings.instance().evaluationDate = today
+    dc = ql.Actual365Fixed()
+    expiry = today + 44
+    T = dc.yearFraction(today, expiry)
+    flat = ql.YieldTermStructureHandle(ql.FlatForward(today, 0.0, dc))
+    proc = ql.BlackScholesMertonProcess(ql.QuoteHandle(ql.SimpleQuote(100.0)), flat, flat,
+                                        ql.BlackVolTermStructureHandle(ql.BlackConstantVol(today, ql.NullCalendar(), 0.2, dc)))
+    opt = ql.BarrierOption(ql.Barrier.UpOut, 110.0, 0.0, ql.PlainVanillaPayoff(ql.Option.Call, 100.0), ql.EuropeanExercise(expiry))
+    opt.setPricingEngine(ql.AnalyticBarrierEngine(proc))
+    d = lambda x: torch.tensor([x], dtype=torch.float64)  # noqa: E731
+    ours = uoc_price(d(100.0), torch.tensor([True]), d(T), d(0.2), 1 / 250, continuity=False).item()
+    assert abs(ours - opt.NPV()) < 1e-9
+
+
+def test_heston_simulator_matches_quantlib_analytic_price():
+    ql = _ql()
+    from dhlab.markets import HESTON_KAPPA, HESTON_RHO, HESTON_XI
+    today = ql.Date(2, 1, 2026)
+    ql.Settings.instance().evaluationDate = today
+    dc = ql.Actual365Fixed()
+    expiry = today + 44
+    T = dc.yearFraction(today, expiry)
+    flat = ql.YieldTermStructureHandle(ql.FlatForward(today, 0.0, dc))
+    hp = ql.HestonProcess(flat, flat, ql.QuoteHandle(ql.SimpleQuote(100.0)), 0.04, HESTON_KAPPA, 0.04, HESTON_XI, HESTON_RHO)
+    eu = ql.VanillaOption(ql.PlainVanillaPayoff(ql.Option.Call, 100.0), ql.EuropeanExercise(expiry))
+    eu.setPricingEngine(ql.AnalyticHestonEngine(ql.HestonModel(hp)))
+    s = Market("heston", 0.2, 30, T / 30).simulate(400_000, generator_seed=15)
+    mc = (s[:, -1] - 100).clamp(min=0)
+    assert abs(mc.mean().item() - eu.NPV()) < 4 * mc.std().item() / len(mc) ** 0.5

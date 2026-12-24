@@ -157,7 +157,7 @@ export function renderNote(el, R, nets, E, RD, A) {
   <h3 id="fig-real">Out of sample: real S&amp;P 500 paths</h3>
   <div id="real-body"></div>
 
-  <h2 id="hard">Ten harder questions</h2>
+  <h2 id="hard">Thirteen harder questions</h2>
   <div id="adv-body"></div>
 
   <h2 id="method">Method</h2>
@@ -215,6 +215,7 @@ export function renderNote(el, R, nets, E, RD, A) {
     <li>Bennedsen, M., Lunde, A. and Pakkanen, M. S. (2017). Hybrid scheme for Brownian semistationary processes. <em>Finance and Stochastics</em> 21(4), 931–965. <a href="https://arxiv.org/abs/1507.03004">arXiv:1507.03004</a></li>
     <li>Buehler, H., Gonon, L., Teichmann, J. and Wood, B. (2019). Deep hedging. <em>Quantitative Finance</em> 19(8), 1271–1291. <a href="https://arxiv.org/abs/1802.03042">arXiv:1802.03042</a></li>
     <li>Cao, J., Chen, J., Hull, J. and Poulos, Z. (2021). Deep hedging of derivatives using reinforcement learning. <em>J. Financial Data Science</em> 3(1), 10–27. <a href="https://arxiv.org/abs/2103.16409">arXiv:2103.16409</a></li>
+    <li>Broadie, M., Glasserman, P. and Kou, S. (1997). A continuity correction for discrete barrier options. <em>Mathematical Finance</em> 7(4), 325–349.</li>
     <li>Clewlow, L. and Hodges, S. (1997). Optimal delta-hedging under transactions costs. <em>J. Economic Dynamics and Control</em> 21(8–9), 1353–1376.</li>
     <li>Davis, M. H. A., Panas, V. G. and Zariphopoulou, T. (1993). European option pricing with transaction costs. <em>SIAM J. Control and Optimization</em> 31(2), 470–493.</li>
     <li>Gatheral, J., Jaisson, T. and Rosenbaum, M. (2018). Volatility is rough. <em>Quantitative Finance</em> 18(6), 933–949. <a href="https://arxiv.org/abs/1410.3394">arXiv:1410.3394</a></li>
@@ -230,6 +231,7 @@ export function renderNote(el, R, nets, E, RD, A) {
     <li>Korn, R. (1998). Portfolio optimisation with strictly positive transaction costs and impulse control. <em>Finance and Stochastics</em> 2(2), 85–114.</li>
     <li>Leland, H. E. (1985). Option pricing and replication with transactions costs. <em>Journal of Finance</em> 40(5), 1283–1301.</li>
     <li>Lakshminarayanan, B., Pritzel, A. and Blundell, C. (2017). Simple and scalable predictive uncertainty estimation using deep ensembles. <em>NeurIPS</em> 30. <a href="https://arxiv.org/abs/1612.01474">arXiv:1612.01474</a></li>
+    <li>Levy, E. (1992). Pricing European average rate currency options. <em>J. International Money and Finance</em> 11(5), 474–491.</li>
     <li>Lütkebohmert, E., Schmidt, T. and Sester, J. (2022). Robust deep hedging. <em>Quantitative Finance</em> 22(8), 1465–1480. <a href="https://arxiv.org/abs/2106.10024">arXiv:2106.10024</a></li>
     <li>McCrickerd, R. and Pakkanen, M. S. (2018). Turbocharging Monte Carlo pricing for the rough Bergomi model. <em>Quantitative Finance</em> 18(11), 1877–1886. <a href="https://arxiv.org/abs/1708.02563">arXiv:1708.02563</a></li>
     <li>Merton, R. C. (1976). Option pricing when underlying stock returns are discontinuous. <em>J. Financial Economics</em> 3, 125–144.</li>

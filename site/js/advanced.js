@@ -43,7 +43,8 @@ export function renderAdvanced(host, A) {
   <p>The main study asks whether the network beats the classical formulas. These studies ask harder questions: how far it is from the best
   possible hedge, whether it survives a market and a contract it never saw, costs that are not proportional, a second hedging instrument,
   training against the worst case, how much of everything is training luck, whether ten networks beat one, whether memory helps in a market
-  with memory, and whether a computer-chosen formula beats the hand-chosen one. Same paths for every hedger, seed means, paired bootstrap intervals,
+  with memory, whether a computer-chosen formula beats the hand-chosen one, how close the network gets to perfect when volatility moves,
+  contracts that remember the path, and whether the memory network just needed more training. Same paths for every hedger, seed means, paired bootstrap intervals,
   Holm-corrected within each table; ${A.config.n_paths.toLocaleString("en-US")} paths per setting.</p>
 
   <h3 id="adv-optimum">1. How close to the best possible hedge?</h3>
@@ -124,7 +125,39 @@ export function renderAdvanced(host, A) {
   <b>z</b> = standardised moneyness, <b>T</b> = √(time left / 30 days), <b>V</b> = vol / 20%, <b>C</b> = log(cost / 10 bp); each edge is delta ± e<sup>formula</sup>.</p>
   <div class="scroll"><table id="ta-symf"></table></div>
   <div class="scroll"><table id="ta-sym"></table></div>
-  <p class="hint" id="ta-sym-note"></p>` : ""}`;
+  <p class="hint" id="ta-sym-note"></p>` : ""}
+  ${A.heston_optimum && A.heston_optimum.rows?.length ? `
+  <h3 id="adv-hopt">11. The best possible hedge when volatility moves</h3>
+  <p>Question 1 measured the gap to perfection in the calm market only. Under Heston the optimum can also be computed, by the same
+  dynamic programming with the variance as a second state (a grid of 601 prices × 41 variances × 241 positions, two-dimensional
+  Gauss-Hermite expectations). This optimum <em>observes the variance</em>, as the Kallsen–Muhle-Karbe band does, so up to discretisation error no hedger should
+  beat it. Its policy is replayed on the study's simulated paths; the grid's own price runs about 0.02 higher because the grid steps the variance
+  more coarsely than the simulator, so the comparison uses the replayed price.
+  To separate what is missing, a network was also trained that sees the variance (fed √v in place of the realised-vol input).</p>
+  ${A.heston_optimum.bands ? `<canvas id="ab-hopt" role="img" aria-label="Optimal no-trade band at three variance levels"></canvas><div class="legend" id="ab-hopt-leg"></div>
+  <p class="hint">The optimal no-trade band 15 days before expiry at 10 bp, for three levels of today's volatility √v, against the band of the network,
+  which never sees v and so has one band for all three. Shares held, by stock price.</p>` : ""}
+  <div class="scroll"><table id="ta-hopt"></table></div>
+  <p class="hint" id="ta-hopt-note"></p>` : ""}
+  ${A.path && A.path.length ? `
+  <h3 id="adv-path">12. Contracts with memory: Asian and barrier options</h3>
+  <p>Here the <em>contract</em> remembers the path, not the market. An Asian call pays the average of the 30 daily closes over 100; an
+  up-and-out call pays like a call unless any close reaches 110, when it dies. Today's price and date are no longer enough to hedge:
+  the running average, or whether the barrier was hit, matters. Three networks with the same budget: one <b>told</b> the path state
+  (its band sits around the analytic delta, and it sees the state), one <b>Markov</b> network without it, and a <b>GRU</b> that is not
+  told either but reads every daily return and can rebuild it. The classical rules use the analytic delta and gamma (Levy's approximation for the
+  Asian; the method of images with the Broadie–Glasserman–Kou correction for the barrier, checked against QuantLib).</p>
+  <div class="scroll"><table id="ta-path"></table></div>
+  <p class="hint" id="ta-path-note"></p>` : ""}
+  ${A.budget && A.budget.length ? `
+  <h3 id="adv-budget">13. Did the GRU just need more training?</h3>
+  <p>In question 9 the plain band with realised vol beat the GRU at the study's budget of 2,000 steps. A recurrent network is harder to
+  train, so the three rough-volatility networks were retrained from scratch at 500, 1,000, 4,000 and 8,000 steps (three seeds each,
+  the learning-rate schedule stretched to each budget).</p>
+  <canvas id="ab-budget" role="img" aria-label="Price against training steps for three networks"></canvas>
+  <div class="legend" id="ab-budget-leg"></div>
+  <div class="scroll"><table id="ta-budget"></table></div>
+  <p class="hint" id="ta-budget-note"></p>` : ""}`;
 
   const $ = (id) => host.querySelector(id);
   // 1. optimum
@@ -258,6 +291,79 @@ export function renderAdvanced(host, A) {
       + `After both are tuned on the hedging goal it wins in ${tunedWins} of ${S.rows.length}: the fixed two-line form has few constants that tune cleanly, while the discovered formula's constants interact `
       + `and its tuning is noisier (under jumps it even got worse). sqrt and log act on absolute values, as in gplearn's protected operators.`;
   }
+  // 11. Heston optimum
+  if (A.heston_optimum && A.heston_optimum.rows?.length) {
+    const H = A.heston_optimum;
+    Object.assign(N, { kmk: "KMK band (sees v)", nn_sv: "Network that sees v", optimal: "Exact optimum (sees v)" });
+    tbl($("#ta-hopt"), { head: "<th>Cost</th>", list: H.rows, cells: (r) => `<td>${bp(r.cost)}</td>` },
+      ["ww", "ww_tuned", "kmk", "nn", "nn_sv", "optimal"],
+      [{ h: "Grid price", cell: (r) => `<td class="num">${f(r.grid_price)}</td>` },
+        { h: "Share of possible gain: network → network seeing v", cell: (r) => `<td class="num">${pct(r.capture.nn)} → ${pct(r.capture.nn_sv)}</td>` },
+        { h: "KMK's share", cell: (r) => `<td class="num">${pct(r.capture.kmk)}</td>` }]);
+    if (H.bands && $("#ab-hopt")) {
+      const drawH = () => {
+        const S = H.bands.x.map((v) => 100 * Math.exp(v));
+        const cols = [css("--rv"), css("--ink"), css("--bad")];
+        const bands = H.bands.levels.map((l, i) => ({ x: S, lo: l.lo, hi: l.hi, color: cols[i] + "30", name: `Optimum, vol ${Math.round(100 * l.sv)}%` }));
+        const series = H.bands.levels.flatMap((l, i) => [{ x: S, y: l.lo, color: cols[i], width: 1 }, { x: S, y: l.hi, color: cols[i], width: 1 }]);
+        if (H.bands.nn_lo) series.push({ x: S, y: H.bands.nn_lo, color: css("--nn"), width: 2, dash: [5, 3], name: "Network lower" }, { x: S, y: H.bands.nn_hi, color: css("--nn"), width: 2, dash: [5, 3], name: "Network upper" });
+        drawChart($("#ab-hopt"), { bands, series, xLabel: "stock price", yLabel: "shares held", yFmt: (v) => v.toFixed(1), tipFmt: (v) => v.toFixed(3), tipTitle: (v) => `S = ${v.toFixed(1)}` });
+        legend($("#ab-hopt-leg"), [...H.bands.levels.map((l, i) => ({ label: `Optimum, today's vol ${Math.round(100 * l.sv)}%`, color: cols[i] })),
+          ...(H.bands.nn_lo ? [{ label: "Network (blind to v)", color: css("--nn"), dash: true }] : [])]);
+      };
+      drawH();
+      window.addEventListener("redraw-note", drawH);
+    }
+    const c = H.rows.map((r) => r.capture);
+    const rng = (k) => `${pct(Math.min(...c.map((x) => x[k])))}–${pct(Math.max(...c.map((x) => x[k])))}`;
+    $("#ta-hopt-note").textContent = `Of everything that can be gained over Whalley-Wilmott, the usual network (blind to the variance) takes ${rng("nn")}, `
+      + `the network that sees the variance ${rng("nn_sv")}, and the KMK band, which sees it too, ${rng("kmk")}.`;
+  }
+  // 12. path-dependent
+  if (A.path && A.path.length) {
+    const PN = { asian: "Asian call", uoc: "Up-and-out call" };
+    Object.assign(N, { told: "Network told the state", markov: "Network, no state", gru: "GRU, no state (reads returns)" });
+    tbl($("#ta-path"), { head: "<th>Contract</th><th>Cost</th>", list: A.path, cells: (r, i) => `<td>${i === 0 || A.path[i - 1].product !== r.product ? PN[r.product] : ""}</td><td>${bp(r.cost)}</td>`,
+      grp: (r, i) => i > 0 && A.path[i - 1].product !== r.product },
+      ["delta", "ww", "ww_tuned", "markov", "gru", "told"],
+      [{ h: "GRU saved vs no-state network", cell: (r) => testCell(r, "gru_vs_markov") },
+        { h: "Share of the state's value the GRU recovers", cell: (r) => `<td class="num">${pct(r.recovered)}</td>` }]);
+    const sig = A.path.filter((r) => r.tests.gru_vs_markov && saved(r.tests.gru_vs_markov).good).length;
+    const rec = A.path.map((r) => r.recovered).filter(Number.isFinite);
+    $("#ta-path-note").textContent = `The GRU is significantly cheaper than the network without the state in ${sig} of ${A.path.length} settings` +
+      (rec.length ? ` and recovers ${pct(Math.min(...rec))}–${pct(Math.max(...rec))} of what being told the state is worth.` : ".");
+  }
+  // 13. training budget
+  if (A.budget && A.budget.length) {
+    const B = A.budget.find((b) => b.cost === A.config.main_cost) || A.budget[0];
+    Object.assign(N, { base: "Band (no memory)", rv: "Band + realised vol", gru: "GRU band" });
+    const rowsB = A.budget.flatMap((b) => b.rows.map((r) => ({ ...r, cost: b.cost })));
+    tbl($("#ta-budget"), { head: "<th>Cost</th><th>Training steps</th>", list: rowsB, cells: (r, i) => `<td>${i === 0 || rowsB[i - 1].cost !== r.cost ? bp(r.cost) : ""}</td><td>${r.steps.toLocaleString("en")}${r.default ? " (study)" : ""}</td>`,
+      grp: (r, i) => i > 0 && rowsB[i - 1].cost !== r.cost },
+      ["base", "rv", "gru"], [{ h: "GRU saved vs band", cell: (r) => testCell(r, "gru_vs_base") }, { h: "GRU saved vs band + RV", cell: (r) => testCell(r, "gru_vs_rv") }]);
+    const drawBudget = () => {
+      const col = { base: css("--nn"), rv: css("--rv"), gru: css("--accent") };
+      const off = { base: -0.06, rv: 0, gru: 0.06 };
+      const errors = ["base", "rv", "gru"].map((v) => {
+        const rs = B.rows.filter((r) => r.hedgers[v]);
+        return { x: rs.map((r) => Math.log2(r.steps) + off[v]), y: rs.map((r) => r.hedgers[v].price), lo: rs.map((r) => r.hedgers[v].price_ci[0]),
+          hi: rs.map((r) => r.hedgers[v].price_ci[1]), color: col[v], name: N[v] };
+      });
+      const series = errors.map((e) => ({ x: e.x, y: e.y, color: e.color, width: 2 }));
+      drawChart($("#ab-budget"), { series, errors, xTicks: B.rows.map((r) => Math.log2(r.steps)), xFmt: (v) => Math.round(2 ** v).toLocaleString("en"),
+        xLabel: "training steps (log scale)", yLabel: "price at 10 bp", yFmt: (v) => v.toFixed(2), tipFmt: (v) => v.toFixed(3),
+        hoverX: B.rows.map((r) => Math.log2(r.steps)), tipTitle: (v) => `${Math.round(2 ** v).toLocaleString("en")} steps`, xPad: 0.04 });
+      legend($("#ab-budget-leg"), ["base", "rv", "gru"].map((v) => ({ label: N[v], color: col[v] })));
+    };
+    drawBudget();
+    window.addEventListener("redraw-note", drawBudget);
+    const last = B.rows[B.rows.length - 1], t = last.tests.gru_vs_rv && saved(last.tests.gru_vs_rv);
+    if (t) $("#ta-budget-note").textContent = t.good ? `With ${last.steps.toLocaleString("en")} steps the GRU overtakes the band with realised vol (by ${f(t.v)}): memory needed more training, not a different idea.`
+      : t.bad ? `Even with ${last.steps.toLocaleString("en")} steps the band with realised vol stays significantly cheaper than the GRU (by ${f(-t.v)}): on this market a hand-made summary of the past beats a learned one, not for lack of training.`
+        : `With ${last.steps.toLocaleString("en")} steps the GRU and the band with realised vol are within noise of each other.`;
+  }
+  for (const [id, name] of [["ta-hopt", "heston-optimum"], ["ta-path", "path-dependent"], ["ta-budget", "training-budget"]])
+    if ($(`#${id}`)) attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);
   for (const [id, name] of [["ta-ens", "ensemble"], ["ta-mem", "memory"], ["ta-symf", "symbolic-formulas"], ["ta-sym", "symbolic-rule"]])
     if ($(`#${id}`)) attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);
   for (const [id, name] of [["ta-opt", "optimum"], ["ta-rough", "rough-vol"], ["ta-dig", "digital"], ["ta-fx", "fixed-costs"], ["ta-two", "two-instruments"], ["ta-adv", "adversarial"], ["ta-seeds", "seeds"]])

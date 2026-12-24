@@ -6,3 +6,4 @@ logs/
 .DS_Store
 .claude/
 .vercel
+results/heston_optimum.npz

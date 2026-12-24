@@ -202,3 +202,19 @@ if A:
         table(["Market", "Cost (bp)", "WW", "Two-line (fit)", "Two-line (tuned)", "Discovered (fit)", "Discovered (tuned)", "Network", "Edge kept: two-line → discovered", "Discovered saved vs two-line"],
               [[NAME[r["model"]], round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("ww", "distilled_reg", "distilled", "symbolic_fit", "symbolic", "nn")],
                 f"{pc(r['recovered']['distilled'])} → {pc(r['recovered']['symbolic'])}", saved(r["tests"]["symbolic_vs_distilled"])] for r in S["rows"]])
+    if A.get("heston_optimum") and A["heston_optimum"].get("rows"):
+        print("### 11. Exact optimum under Heston (variance observed)\n")
+        table(["Cost (bp)", "WW", "WW tuned", "KMK (sees v)", "Net", "Net seeing v", "Optimum (MC)", "Optimum (grid)", "Share of gain: net / net seeing v / KMK"],
+              [[round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("ww", "ww_tuned", "kmk", "nn", "nn_sv", "optimal")], f"{r['grid_price']:.3f}",
+                f"{pc(r['capture'].get('nn'))} / {pc(r['capture'].get('nn_sv'))} / {pc(r['capture'].get('kmk'))}"] for r in A["heston_optimum"]["rows"]])
+    if A.get("path"):
+        print("### 12. Path-dependent claims (GBM, vol 20%)\n")
+        table(["Contract", "Cost (bp)", "Delta", "WW", "WW tuned", "Net, no state", "GRU, no state", "Net told the state", "GRU saved vs no state", "State value recovered"],
+              [[r["product"], round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("delta", "ww", "ww_tuned", "markov", "gru", "told")],
+                saved(r["tests"]["gru_vs_markov"]) if "gru_vs_markov" in r["tests"] else "–", pc(r.get("recovered"))] for r in A["path"]])
+    if A.get("budget"):
+        print("### 13. Training budget (rough Bergomi)\n")
+        table(["Cost (bp)", "Steps", "Band", "Band + RV", "GRU", "GRU saved vs band", "GRU saved vs band + RV"],
+              [[round(b["cost"] * 1e4), x["steps"], *[(f"{x['hedgers'][k]['price']:.3f}" if x["hedgers"].get(k) else "–") for k in ("base", "rv", "gru")],
+                saved(x["tests"]["gru_vs_base"]) if "gru_vs_base" in x["tests"] else "–", saved(x["tests"]["gru_vs_rv"]) if "gru_vs_rv" in x["tests"] else "–"]
+               for b in A["budget"] for x in b["rows"]])

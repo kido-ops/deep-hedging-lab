@@ -18,6 +18,12 @@ One network per (variant, product, market model, seed):
 * variant ``vs``     - Heston only: stock plus variance swap, two bands (BandNet2).
 * variant ``gru``    - a band network with a GRU memory of the path (GRUBand); with ``rbergomi``
                        as the training market, alongside ``base`` and ``rv`` networks trained there.
+* variant ``sv``     - Heston only: the +RV network fed the true instantaneous variance instead
+                       of an EWMA estimate (what the exact Heston optimum sees).
+* products ``asian`` and ``uoc`` (dhlab.pathdep) - path-dependent claims, with variants ``told``
+                       (band around the analytic delta, told the path state), ``markov`` (no path
+                       state, movable centre) and ``gru`` (no path state, a GRU memory of the path).
+* ``--steps`` other than 2000 - the training-budget study; the file tag gets a ``b<steps>-`` prefix.
 * variant ``adv``    - adversarial training: each condition draws four perturbed markets
                        (model, jump rate, vol of vol, true vol vs quote) and the loss is the
                        worst of the four, instead of their average as in the mixture.
@@ -33,14 +39,17 @@ import torch
 
 from .hedgers import COST_SCALE, VS_COST_MULT, BandNet, BandNet2, DeepHedgeNet, GRUBand, TwoBandNet, rollout, rollout2
 from .markets import HESTON_KAPPA, HESTON_XI, HORIZONS, JUMP_RATE, MODELS, PRODUCTS, VOL_RANGE, Market, var_swap_value
+from .pathdep import PATH_PRODUCTS, PathProduct, make_path_net, rollout_path
 from .metrics import FIXED_COST, IMPACT, cvar, entropic, general_pl, hedge_pl, two_instrument_pl
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = ROOT / "models"
+ALL_PRODUCTS = {**PRODUCTS, **PATH_PRODUCTS}
 MIXTURE = "mixture"  # trained on a random market model per condition
 TRAIN_MODELS = (*MODELS, MIXTURE)
 OBJECTIVES = {"base": ("entropic", 1.0), "a0.5": ("entropic", 0.5), "a2": ("entropic", 2.0), "a5": ("entropic", 5.0), "cvar": ("cvar", None)}
-VARIANTS = ("base", "robust", "rv", "dh", "a0.5", "a2", "a5", "cvar", "fx", "fx2", "vs", "adv", "gru")
+VARIANTS = ("base", "robust", "rv", "dh", "a0.5", "a2", "a5", "cvar", "fx", "fx2", "vs", "adv", "gru", "sv", "told", "markov")
+DEFAULT_STEPS = 2000  # networks trained with another budget get a "b<steps>-" tag (training-budget study)
 FX_SMOOTH = 0.01  # training surrogate for the fixed-cost indicator (shares)
 ADV_CANDIDATES = 4
 QUOTE_NOISE = 0.25  # sd of log(quoted vol / true vol) for the robust and rv variants
@@ -50,6 +59,12 @@ QUOTE_CLIP = (0.08, 0.6)
 def make_net(variant: str = "base", product: str = "call"):
     if variant not in VARIANTS:
         raise ValueError(f"unknown variant {variant!r}")
+    if product in PATH_PRODUCTS:  # Asian / barrier: told the path state, Markov, or GRU
+        return make_path_net(variant, product)
+    if variant == "sv":  # sees the true Heston variance through the +RV input
+        net = BandNet(use_rv=True, shift=True, product=PRODUCTS[product])
+        net.uses_true_var = True
+        return net
     if variant == "dh":
         return DeepHedgeNet(product=PRODUCTS[product])
     if variant == "gru":
@@ -113,17 +128,30 @@ def train_step_loss(net, model, variant, prod, gen, n, conditions, n_steps, dt):
                 cand.append(entropic(hedge_pl(spot, rollout(net, spot, quote, cost, dt=dt), cost, prod)))
             losses.append(torch.stack(cand).max())  # the worst of the candidate markets
         return torch.stack(losses).mean()
-    spots, quotes, costs = [], [], []
+    if isinstance(prod, PathProduct):
+        spots, vols, costs = [], [], []
+        for _ in range(conditions):
+            cost, vol = sample_condition(gen)
+            spots.append(Market(model, vol, n_steps, dt).simulate(n))
+            vols.append(vol)
+            costs.append(cost)
+        spot = torch.cat(spots)
+        unit = rollout_path(net, spot, torch.tensor(vols).repeat_interleave(n), torch.tensor(costs).repeat_interleave(n), prod, dt=dt)
+        return torch.stack([entropic(hedge_pl(spot[i * n:(i + 1) * n], unit[i * n:(i + 1) * n], c, prod)) for i, c in enumerate(costs)]).mean()
+    spots, quotes, costs, vars_ = [], [], [], []
     for _ in range(conditions):
         cost, vol = sample_condition(gen)
         # "mixture": domain randomisation over the three market models
         m = MODELS[int(torch.randint(len(MODELS), (1,), generator=gen))] if model == MIXTURE else model
-        spots.append(Market(m, vol, n_steps, dt).simulate(n))
+        sp, va = Market(m, vol, n_steps, dt).simulate_with_var(n)
+        spots.append(sp)
+        vars_.append(va)
         quotes.append(noisy_quote(vol, n, gen) if variant in ("robust", "rv") else torch.full((n,), vol))
         costs.append(cost)
     # one batched rollout over all conditions (identical maths to one rollout per condition)
     spot = torch.cat(spots)
-    unit = rollout(net, spot, torch.cat(quotes), torch.tensor(costs).repeat_interleave(n), dt=dt)
+    unit = rollout(net, spot, torch.cat(quotes), torch.tensor(costs).repeat_interleave(n), dt=dt,
+                   var=torch.cat(vars_) if getattr(net, "uses_true_var", False) else None)
     if variant in ("fx", "fx2"):
         pls = [general_pl(spot[i * n:(i + 1) * n], unit[i * n:(i + 1) * n], c, prod, FIXED_COST, IMPACT, FX_SMOOTH) for i, c in enumerate(costs)]
     else:
@@ -146,7 +174,7 @@ def train(
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(10_000 + seed)
     net = make_net(variant, product)
-    prod = PRODUCTS[product]
+    prod = ALL_PRODUCTS[product]
     opt = torch.optim.Adam(net.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps)
     history = []
@@ -161,24 +189,26 @@ def train(
         sched.step()
         history.append(loss.item())
         if log_every and step % log_every == 0:
-            print(f"[{tag(model, variant, product)} seed={seed}] step {step:5d} loss {loss.item():.4f}", flush=True)
+            print(f"[{tag(model, variant, product, steps=steps)} seed={seed}] step {step:5d} loss {loss.item():.4f}", flush=True)
     return net, history
 
 
-def tag(model: str, variant: str = "base", product: str = "call", horizon: str = "30d") -> str:
-    """File tag, e.g. ``heston``, ``rv-heston``, ``spread-gbm``, ``60d-gbm`` (base 30-day call nets keep the plain name)."""
+def tag(model: str, variant: str = "base", product: str = "call", horizon: str = "30d", steps: int = DEFAULT_STEPS) -> str:
+    """File tag, e.g. ``heston``, ``rv-heston``, ``spread-gbm``, ``60d-gbm``, ``b8000-gru-rbergomi``
+    (base 30-day call nets trained for the default budget keep the plain name)."""
     t = model if product == "call" else f"{product}-{model}"
     t = t if horizon == "30d" else f"{horizon}-{t}"
-    return t if variant == "base" else f"{variant}-{t}"
+    t = t if variant == "base" else f"{variant}-{t}"
+    return t if steps == DEFAULT_STEPS else f"b{steps}-{t}"
 
 
-def model_path(model: str, seed: int, variant: str = "base", product: str = "call", horizon: str = "30d") -> Path:
-    return MODEL_DIR / f"bandnet_{tag(model, variant, product, horizon)}_seed{seed}.pt"
+def model_path(model: str, seed: int, variant: str = "base", product: str = "call", horizon: str = "30d", steps: int = DEFAULT_STEPS) -> Path:
+    return MODEL_DIR / f"bandnet_{tag(model, variant, product, horizon, steps)}_seed{seed}.pt"
 
 
-def load_net(model: str, seed: int, variant: str = "base", product: str = "call", horizon: str = "30d"):
+def load_net(model: str, seed: int, variant: str = "base", product: str = "call", horizon: str = "30d", steps: int = DEFAULT_STEPS):
     net = make_net(variant, product)
-    net.load_state_dict(torch.load(model_path(model, seed, variant, product, horizon), weights_only=True))
+    net.load_state_dict(torch.load(model_path(model, seed, variant, product, horizon, steps), weights_only=True))
     return net.eval()
 
 
@@ -188,7 +218,7 @@ def main() -> None:
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     p.add_argument("--steps", type=int, default=2000)
     p.add_argument("--variant", choices=VARIANTS, default="base")
-    p.add_argument("--product", choices=list(PRODUCTS), default="call")
+    p.add_argument("--product", choices=list(ALL_PRODUCTS), default="call")
     p.add_argument("--horizon", choices=list(HORIZONS), default="30d")
     p.add_argument("--threads", type=int, default=0, help="torch threads (0 = torch default)")
     args = p.parse_args()
@@ -199,7 +229,7 @@ def main() -> None:
         for seed in args.seeds:
             t0 = time.time()
             net, hist = train(model, seed=seed, steps=args.steps, variant=args.variant, product=args.product, horizon=args.horizon)
-            path = model_path(model, seed, args.variant, args.product, args.horizon)
+            path = model_path(model, seed, args.variant, args.product, args.horizon, args.steps)
             torch.save(net.state_dict(), path)
             path.with_suffix(".history.json").write_text(json.dumps(hist))
             print(f"saved {path.name} in {time.time() - t0:.0f}s", flush=True)

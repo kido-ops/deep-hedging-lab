@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full pipeline: train all 192 networks, distil the rules, run both studies, export, test.
+# Full pipeline: train all 198 networks, distil the rules, run both studies, export, test.
 # Optional: with FRED_API_KEY set, also runs the real S&P 500 test (data fetched in memory, never stored).
 # Training is the slow part (single-threaded jobs, N in parallel; a few hours on a laptop).
 set -euo pipefail

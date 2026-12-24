@@ -471,3 +471,18 @@ def test_heston_simulator_matches_quantlib_analytic_price():
     s = Market("heston", 0.2, 30, T / 30).simulate(400_000, generator_seed=15)
     mc = (s[:, -1] - 100).clamp(min=0)
     assert abs(mc.mean().item() - eu.NPV()) < 4 * mc.std().item() / len(mc) ** 0.5
+
+
+def test_only_networks_given_the_path_state_react_to_it():
+    from dhlab.pathdep import UOC, PathState, make_path_net
+    n = 4
+    spot = torch.full((n,), 104.0)
+    lm, tau = (spot / 100).log(), torch.full((n,), 10 / 250)
+    vol, cost, prev = torch.full((n,), 0.2), torch.full((n,), 0.001), torch.zeros(n)
+    live, dead = (PathState(spot, spot * 20, torch.full((n,), a), 20, 30, 1 / 250) for a in (True, False))
+    torch.manual_seed(0)
+    for variant, reacts in (("told", True), ("state", True), ("markov", False)):
+        net = make_path_net(variant, "uoc")
+        bands = [torch.stack(net.band(lm, tau, vol, cost, st)) for st in (live, dead)]
+        assert torch.equal(*bands) != reacts, variant
+        assert (bands[0][0] <= bands[0][1]).all()

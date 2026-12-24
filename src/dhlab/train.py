@@ -21,7 +21,8 @@ One network per (variant, product, market model, seed):
 * variant ``sv``     - Heston only: the +RV network fed the true instantaneous variance instead
                        of an EWMA estimate (what the exact Heston optimum sees).
 * products ``asian`` and ``uoc`` (dhlab.pathdep) - path-dependent claims, with variants ``told``
-                       (band around the analytic delta, told the path state), ``markov`` (no path
+                       (band around the analytic delta, told the path state), ``state`` (told too, but
+                       with a movable centre), ``markov`` (no path
                        state, movable centre) and ``gru`` (no path state, a GRU memory of the path).
 * ``--steps`` other than 2000 - the training-budget study; the file tag gets a ``b<steps>-`` prefix.
 * variant ``adv``    - adversarial training: each condition draws four perturbed markets
@@ -48,7 +49,7 @@ ALL_PRODUCTS = {**PRODUCTS, **PATH_PRODUCTS}
 MIXTURE = "mixture"  # trained on a random market model per condition
 TRAIN_MODELS = (*MODELS, MIXTURE)
 OBJECTIVES = {"base": ("entropic", 1.0), "a0.5": ("entropic", 0.5), "a2": ("entropic", 2.0), "a5": ("entropic", 5.0), "cvar": ("cvar", None)}
-VARIANTS = ("base", "robust", "rv", "dh", "a0.5", "a2", "a5", "cvar", "fx", "fx2", "vs", "adv", "gru", "sv", "told", "markov")
+VARIANTS = ("base", "robust", "rv", "dh", "a0.5", "a2", "a5", "cvar", "fx", "fx2", "vs", "adv", "gru", "sv", "told", "state", "markov")
 DEFAULT_STEPS = 2000  # networks trained with another budget get a "b<steps>-" tag (training-budget study)
 FX_SMOOTH = 0.01  # training surrogate for the fixed-cost indicator (shares)
 ADV_CANDIDATES = 4

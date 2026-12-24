@@ -57,3 +57,9 @@ rv call rbergomi 2 30d 500
 base call rbergomi 0 30d 500
 base call rbergomi 1 30d 500
 base call rbergomi 2 30d 500
+state uoc gbm 0 30d 2000
+state uoc gbm 1 30d 2000
+state uoc gbm 2 30d 2000
+state asian gbm 0 30d 2000
+state asian gbm 1 30d 2000
+state asian gbm 2 30d 2000

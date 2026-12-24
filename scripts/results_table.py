@@ -209,9 +209,9 @@ if A:
                 f"{pc(r['capture'].get('nn'))} / {pc(r['capture'].get('nn_sv'))} / {pc(r['capture'].get('kmk'))}"] for r in A["heston_optimum"]["rows"]])
     if A.get("path"):
         print("### 12. Path-dependent claims (GBM, vol 20%)\n")
-        table(["Contract", "Cost (bp)", "Delta", "WW", "WW tuned", "Net, no state", "GRU, no state", "Net told the state", "GRU saved vs no state", "State value recovered"],
-              [[r["product"], round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("delta", "ww", "ww_tuned", "markov", "gru", "told")],
-                saved(r["tests"]["gru_vs_markov"]) if "gru_vs_markov" in r["tests"] else "–", pc(r.get("recovered"))] for r in A["path"]])
+        table(["Contract", "Cost (bp)", "Delta", "WW", "WW tuned", "Net, no state", "GRU, no state", "Net told the state", "Told, pinned to delta", "GRU saved vs no state", "Told saved vs no state", "GRU saved vs told"],
+              [[r["product"], round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("delta", "ww", "ww_tuned", "markov", "gru", "state", "told")],
+                saved(r["tests"]["gru_vs_markov"]) if "gru_vs_markov" in r["tests"] else "–", saved(r["tests"]["state_vs_markov"]) if "state_vs_markov" in r["tests"] else "–", saved(r["tests"]["gru_vs_state"]) if "gru_vs_state" in r["tests"] else "–"] for r in A["path"]])
     if A.get("budget"):
         print("### 13. Training budget (rough Bergomi)\n")
         table(["Cost (bp)", "Steps", "Band", "Band + RV", "GRU", "GRU saved vs band", "GRU saved vs band + RV"],

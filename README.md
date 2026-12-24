@@ -40,7 +40,8 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
 
 - **Close to the best possible.** Under GBM, where the exact optimum can be computed by dynamic programming, the band network
   takes 94–99% of the possible improvement over Whalley-Wilmott; WW with a tuned width takes 62–87%. Ten seeds played as one
-  ensemble take 97–100%.
+  ensemble take 97–100%. Under Heston, against an optimum that observes the variance, the network takes 78–85% without seeing it
+  and 98–100% when it does; the KMK band, which sees it too, takes 20% at 5 bp and loses to WW at 30 bp.
 - **It is the architecture.** The no-transaction band beats a plain deep hedger with the same budget wherever costs matter, except
   under jumps, where the plain hedger is slightly cheaper.
 - **Most of it fits in a formula.** A six-number closed-form band keeps 82–95% of the network's edge at 10 bp. Symbolic regression
@@ -51,7 +52,11 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
   vol of vol, a wrong vol quote) training against the worst case cuts the worst regret from 1.05 to 0.19.
 - **Off-model.** Under rough Bergomi, which no network trained on in the main study, the mixture network is cheaper than WW by
   0.70 at 10 bp. Networks trained on rough paths: a GRU that reads the whole path beats the band without memory (not
-  significantly), and a plain band fed realised vol beats both.
+  significantly), and a plain band fed realised vol beats both. Training 16 times longer (500 to 8,000 steps) halves the GRU's gap to
+  that band, from 0.154 to 0.076 at 10 bp, but does not close it.
+- **Contracts with memory.** On an Asian call a GRU that is not told the running average hedges as well as a network that is (1.834
+  each at 10 bp, 1.851 without the state). On an up-and-out call it gets about 0.03 of the 0.10 that knowing the barrier state is worth.
+  There the design matters more: a network told the state but pinned to the analytic delta (2.390) loses to a free one told nothing (2.125).
 - **More instruments, other costs.** With a variance swap, the two-instrument network beats a tuned delta-vega hedge by 0.055 at
   10 bp; with fixed + impact costs a two-band network beats the tuned classical double band at every cost.
 - **Seeds.** Over ten seeds the seed-to-seed sd of the price is 0.0003–0.009: the conclusions are not initialisation luck.
@@ -137,8 +142,8 @@ uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so in
 11. **Optimum under Heston.** The exact optimum with the variance observed, by dynamic programming over (price, variance,
    position) (`optimal.solve_heston`, cached in results/heston_optimum.npz by `scripts/solve_heston.py`), against the network,
    a network that sees the variance, and the KMK band.
-12. **Path-dependent claims.** An Asian call and an up-and-out call (`pathdep.py`): a network told the path state, one without
-   it, and a GRU that must rebuild it from the returns. Analytic references: Levy's moment matching and the method of images
+12. **Path-dependent claims.** An Asian call and an up-and-out call (`pathdep.py`): a network told the path state, the same one
+   without it, a GRU that must rebuild it from the returns, and a told network whose band must contain the analytic delta. Analytic references: Levy's moment matching and the method of images
    with the Broadie–Glasserman–Kou correction; the barrier formula and the Heston simulator are checked against QuantLib in the tests.
 13. **Training budget.** The three rough-vol networks retrained at 500–8,000 steps: did the GRU only need more training?
 
@@ -173,7 +178,7 @@ results/       results.json, results.md
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev,symbolic]'
-scripts/reproduce.sh          # 192 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
+scripts/reproduce.sh          # 198 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
 ```
 
 Or step by step: `scripts/train_queue.sh scripts/jobs_all.txt 8`, `python -m dhlab.distill`, `python -m dhlab.study`,

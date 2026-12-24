@@ -529,23 +529,20 @@ def path(n_paths: int, n_boot: int) -> dict:
     out, fam = [], []
     for pi, (pname, prod) in enumerate(PATH_PRODUCTS.items()):
         spot = Market("gbm", 0.2).simulate(n_paths, generator_seed=20_100 + pi)
-        told, markov, gru = (nets("gbm", v, pname) for v in ("told", "markov", "gru"))
+        told, state, markov, gru = (nets("gbm", v, pname) for v in ("told", "state", "markov", "gru"))
         for cost in COSTS:
             hedgers = {"delta": PathDelta(prod), "ww": PathWW(prod), "ww_tuned": PathWW(prod, tuned_path_ww(pname, cost)),
-                       **told, **markov, **gru}
+                       **told, **state, **markov, **gru}
             pl, cp, un = play_path(hedgers, spot, cost, prod)
             boot = Boot(pl, n_boot=n_boot, seed=212 + pi)
-            groups = {"delta": ["delta"], "ww": ["ww"], "ww_tuned": ["ww_tuned"], "told": list(told), "markov": list(markov), "gru": list(gru)}
+            groups = {"delta": ["delta"], "ww": ["ww"], "ww_tuned": ["ww_tuned"], "told": list(told), "state": list(state), "markov": list(markov), "gru": list(gru)}
             row = {"product": pname, "cost": cost, "hedgers": table(pl, cp, un, boot, groups), "tests": {}}
             h = row["hedgers"]
-            if all(g in h for g in ("told", "markov", "gru")):
-                gap = h["markov"]["price"] - h["told"]["price"]
-                row["recovered"] = r((h["markov"]["price"] - h["gru"]["price"]) / gap, 3) if gap > 0 else None
-            for a, b in (("gru", "markov"), ("told", "gru"), ("told", "ww_tuned"), ("gru", "ww_tuned")):
+            for a, b in (("gru", "markov"), ("state", "markov"), ("gru", "state"), ("told", "state"), ("told", "ww_tuned"), ("gru", "ww_tuned")):
                 if groups[a] and groups[b]:
                     row["tests"][f"{a}_vs_{b}"] = test(boot, groups[a], groups[b], family=fam)
             out.append(row)
-            print(f"path {pname} c={cost}: " + " ".join(f"{g} {v['price']:.3f}" for g, v in h.items()) + f" recovered {row.get('recovered')}", flush=True)
+            print(f"path {pname} c={cost}: " + " ".join(f"{g} {v['price']:.3f}" for g, v in h.items()), flush=True)
     holm(fam)
     return out
 

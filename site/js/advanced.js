@@ -143,9 +143,9 @@ export function renderAdvanced(host, A) {
   <h3 id="adv-path">12. Contracts with memory: Asian and barrier options</h3>
   <p>Here the <em>contract</em> remembers the path, not the market. An Asian call pays the average of the 30 daily closes over 100; an
   up-and-out call pays like a call unless any close reaches 110, when it dies. Today's price and date are no longer enough to hedge:
-  the running average, or whether the barrier was hit, matters. Three networks with the same budget: one <b>told</b> the path state
-  (its band sits around the analytic delta, and it sees the state), one <b>Markov</b> network without it, and a <b>GRU</b> that is not
-  told either but reads every daily return and can rebuild it. The classical rules use the analytic delta and gamma (Levy's approximation for the
+  the running average, or whether the barrier was hit, matters. Three networks share one design, a band whose centre can move, and one budget: one without the path
+  state, the same one <b>told</b> the state, and a <b>GRU</b> that is not told but reads every daily return and can rebuild it. A fourth is told
+  the state too, but its band must contain the analytic delta, as the study's main network does with the Black-Scholes delta. The classical rules use the analytic delta and gamma (Levy's approximation for the
   Asian; the method of images with the Broadie–Glasserman–Kou correction for the barrier, checked against QuantLib).</p>
   <div class="scroll"><table id="ta-path"></table></div>
   <p class="hint" id="ta-path-note"></p>` : ""}
@@ -317,21 +317,24 @@ export function renderAdvanced(host, A) {
     const c = H.rows.map((r) => r.capture);
     const rng = (k) => `${pct(Math.min(...c.map((x) => x[k])))}–${pct(Math.max(...c.map((x) => x[k])))}`;
     $("#ta-hopt-note").textContent = `Of everything that can be gained over Whalley-Wilmott, the usual network (blind to the variance) takes ${rng("nn")}, `
-      + `the network that sees the variance ${rng("nn_sv")}, and the KMK band, which sees it too, ${rng("kmk")}.`;
+      + `the network that sees the variance ${rng("nn_sv")}, and the KMK band, which sees it too, ${H.rows.map((r) => `${pct(r.capture.kmk)} at ${bp(r.cost)}`).join(", ")}`
+      + `${H.rows.some((r) => r.capture.kmk < 0) ? " (negative: dearer than Whalley-Wilmott)" : ""}.`;
   }
   // 12. path-dependent
   if (A.path && A.path.length) {
     const PN = { asian: "Asian call", uoc: "Up-and-out call" };
-    Object.assign(N, { told: "Network told the state", markov: "Network, no state", gru: "GRU, no state (reads returns)" });
+    Object.assign(N, { delta: "Analytic delta", told: "Told, band pinned to the delta", state: "Network told the state", markov: "Network, no state", gru: "GRU, no state (reads returns)" });
     tbl($("#ta-path"), { head: "<th>Contract</th><th>Cost</th>", list: A.path, cells: (r, i) => `<td>${i === 0 || A.path[i - 1].product !== r.product ? PN[r.product] : ""}</td><td>${bp(r.cost)}</td>`,
       grp: (r, i) => i > 0 && A.path[i - 1].product !== r.product },
-      ["delta", "ww", "ww_tuned", "markov", "gru", "told"],
+      ["delta", "ww", "ww_tuned", "markov", "gru", "state", "told"],
       [{ h: "GRU saved vs no-state network", cell: (r) => testCell(r, "gru_vs_markov") },
-        { h: "Share of the state's value the GRU recovers", cell: (r) => `<td class="num">${pct(r.recovered)}</td>` }]);
-    const sig = A.path.filter((r) => r.tests.gru_vs_markov && saved(r.tests.gru_vs_markov).good).length;
-    const rec = A.path.map((r) => r.recovered).filter(Number.isFinite);
-    $("#ta-path-note").textContent = `The GRU is significantly cheaper than the network without the state in ${sig} of ${A.path.length} settings` +
-      (rec.length ? ` and recovers ${pct(Math.min(...rec))}–${pct(Math.max(...rec))} of what being told the state is worth.` : ".");
+        { h: "Told saved vs no-state network", cell: (r) => testCell(r, "state_vs_markov") }, { h: "GRU saved vs told", cell: (r) => testCell(r, "gru_vs_state") }]);
+    const at = (p) => A.path.find((r) => r.product === p && r.cost === A.config.main_cost)?.hedgers;
+    const as = at("asian"), uo = at("uoc");
+    if (as?.state && uo?.state) $("#ta-path-note").textContent = `All prices at 10 bp. Asian call: the GRU rebuilds the running average from the returns and prices level with the network told it (${f(as.gru.price)} against ${f(as.state.price)}; ${f(as.markov.price)} without the state). `
+      + `Barrier call: being told is worth ${f(uo.markov.price - uo.state.price)} and the GRU gets ${f(uo.markov.price - uo.gru.price)} of it. Design matters more than information there: the network told the state but with its band pinned to the analytic delta, `
+      + `which runs to large negative values near the barrier, costs ${f(uo.told.price)}, more than the free network that is told nothing (${f(uo.markov.price)}). `
+      + `Tuned WW is no cheaper than textbook WW on the barrier: its price is set by a few extreme losses, so the best width shifts from one sample of paths to the next.`;
   }
   // 13. training budget
   if (A.budget && A.budget.length) {
@@ -342,7 +345,7 @@ export function renderAdvanced(host, A) {
       grp: (r, i) => i > 0 && rowsB[i - 1].cost !== r.cost },
       ["base", "rv", "gru"], [{ h: "GRU saved vs band", cell: (r) => testCell(r, "gru_vs_base") }, { h: "GRU saved vs band + RV", cell: (r) => testCell(r, "gru_vs_rv") }]);
     const drawBudget = () => {
-      const col = { base: css("--nn"), rv: css("--rv"), gru: css("--accent") };
+      const col = { base: css("--nn"), rv: css("--rv"), gru: css("--ink") };
       const off = { base: -0.06, rv: 0, gru: 0.06 };
       const errors = ["base", "rv", "gru"].map((v) => {
         const rs = B.rows.filter((r) => r.hedgers[v]);
@@ -357,10 +360,15 @@ export function renderAdvanced(host, A) {
     };
     drawBudget();
     window.addEventListener("redraw-note", drawBudget);
-    const last = B.rows[B.rows.length - 1], t = last.tests.gru_vs_rv && saved(last.tests.gru_vs_rv);
-    if (t) $("#ta-budget-note").textContent = t.good ? `With ${last.steps.toLocaleString("en")} steps the GRU overtakes the band with realised vol (by ${f(t.v)}): memory needed more training, not a different idea.`
-      : t.bad ? `Even with ${last.steps.toLocaleString("en")} steps the band with realised vol stays significantly cheaper than the GRU (by ${f(-t.v)}): on this market a hand-made summary of the past beats a learned one, not for lack of training.`
-        : `With ${last.steps.toLocaleString("en")} steps the GRU and the band with realised vol are within noise of each other.`;
+    // The confidence interval and the Holm-corrected test can disagree; say which one is speaking.
+    const first = B.rows[0], last = B.rows[B.rows.length - 1], t0 = first.tests.gru_vs_rv, t = last.tests.gru_vs_rv;
+    if (t0 && t) {
+      const steps = last.steps.toLocaleString("en"), [d, lo, hi] = t.d;
+      $("#ta-budget-note").textContent = (d <= 0 ? `At 10 bp, with ${steps} steps the GRU catches up with the band with realised vol (${f(-d)} cheaper).`
+        : `At 10 bp the GRU's gap to the band with realised vol shrinks from ${f(t0.d[0])} at ${first.steps.toLocaleString("en")} steps to ${f(d)} at ${steps}, so training explains part of it. `
+          + `The band with realised vol is still cheaper: the 95% interval of the gap is [${f(lo)}, ${f(hi)}]${lo > 0 ? ", which excludes zero" : ""}.`)
+        + (t.sig === 0 && lo > 0 ? " The difference does not survive the Holm correction across this section's 20 tests, so read it as likely, not settled." : "");
+    }
   }
   for (const [id, name] of [["ta-hopt", "heston-optimum"], ["ta-path", "path-dependent"], ["ta-budget", "training-budget"]])
     if ($(`#${id}`)) attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);

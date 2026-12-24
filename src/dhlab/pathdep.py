@@ -8,11 +8,13 @@ Two claims on the 30-day contract, both struck at 100 with daily fixings:
   turns sharply negative near the barrier and drops to zero once it is hit.
 
 A hedger that sees only today's price and time cannot know the running average or whether
-the barrier was hit: the market is Markov but the claim is not. Three networks, same budget:
+the barrier was hit: the market is Markov but the claim is not. Four networks, same budget:
 
 * ``told``   - a band around the analytic delta, with the path state (fraction fixed and the
                expected average; or the distance to the barrier and whether it is still alive)
                as extra inputs: the information is handed to it.
+* ``state``  - the same path state, but a band around the plain call delta with a movable centre:
+               ``markov`` plus the information and nothing else, so it prices the information alone.
 * ``markov`` - no path state: a band around the plain call delta with a movable centre.
 * ``gru``    - no path state either, but a GRU reads every daily return and can rebuild it.
 
@@ -195,22 +197,24 @@ def _init_last(mlp: nn.Module, shift: bool) -> None:
 
 class PathBand(PathHedger):
     """``told=True``: band around the analytic delta, with the path state as extra inputs.
-    ``told=False``: band around the plain call delta with a movable centre, no path state."""
+    ``told=False``: band around the plain call delta with a movable centre; the path state is an
+    input only if ``state=True``."""
 
-    def __init__(self, product: PathProduct, told: bool, n_layers: int = 3, n_units: int = 32) -> None:
+    def __init__(self, product: PathProduct, told: bool, state: bool = False, n_layers: int = 3, n_units: int = 32) -> None:
         super().__init__()
-        self.claim, self.told = product, told
-        self.name = "told" if told else "markov"
-        self.mlp = MultiLayerPerceptron(4 + 2 * told, 2 + (not told), n_layers=n_layers, n_units=n_units)
+        self.claim, self.told, self.sees = product, told, told or state
+        self.name = "told" if told else "state" if state else "markov"
+        self.mlp = MultiLayerPerceptron(4 + 2 * self.sees, 2 + (not told), n_layers=n_layers, n_units=n_units)
         _init_last(self.mlp, shift=not told)
 
     def band(self, lm, tau, vol, cost, st):
         x = nn_features(lm, tau, vol, cost)
+        if self.sees:
+            x = torch.cat([x, state_features(self.claim, st, vol)], -1)
+        out = self.mlp(x)
         if self.told:
-            out = self.mlp(torch.cat([x, state_features(self.claim, st, vol)], -1))
             centre = reference(self.claim, st, vol)[1]
         else:
-            out = self.mlp(x)
             centre = product_delta(CALL, lm, tau, vol) + PATH_SHIFT * torch.tanh(out[..., 2])
         return centre - F.softplus(out[..., 0]), centre + F.softplus(out[..., 1])
 
@@ -254,6 +258,8 @@ def make_path_net(variant: str, product: str) -> PathHedger:
     p = PATH_PRODUCTS[product]
     if variant == "told":
         return PathBand(p, told=True)
+    if variant == "state":
+        return PathBand(p, told=False, state=True)
     if variant == "markov":
         return PathBand(p, told=False)
     if variant == "gru":

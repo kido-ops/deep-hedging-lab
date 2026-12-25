@@ -14,7 +14,7 @@ and Heston stochastic volatility. It asks four questions a quant would ask of an
 - **Can it be written down?** A six-number closed-form band distilled from the network (one per market, and one shared by all
   three), and how much of the edge it keeps.
 - **Does it survive the wrong world?** Train under one model, hedge under another; a wrong vol quote; realised vol as an input, with a
-  classical hedger given the same information so that information and learning can be told apart; and real markets: US stocks since 1926 and dollar/real since 2000.
+  classical hedger given the same information so that information and learning can be told apart; and real markets: US stocks since 1926 and thirteen exchange rates since 2000.
 
 Every network result is a mean over three training seeds, with paired bootstrap CIs and Holm-corrected tests. The trained
 networks are exported as plain JSON weights to a static site where you can re-run the experiment live in your browser, play
@@ -28,7 +28,7 @@ misspecification tests, statistics, the export path and the website. See [THIRD_
 The study's networks are trained on simulated data only; the walk-forward test (`dhlab.walkforward`) also fine-tunes networks on past
 real US returns. The real-data tests read the daily US market return from the
 [Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) into memory and writes only
-aggregate hedging statistics: the returns are not stored or redistributed. Dollar/real comes from the Federal
+aggregate hedging statistics: the returns are not stored or redistributed. Exchange rates come from the Federal
 Reserve Board's [H.10 release](https://www.federalreserve.gov/releases/h10/hist/). S&P 500 data are licensed, so none are included; anyone who
 has them can run the same test locally (`--csv prices.csv`) or in the site, where the file stays in the browser.
 
@@ -80,7 +80,11 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
   directions; with blocks of 20 windows or more neither is. *Fixed fraction of delta* allowed to the classical hedger, and *training without the past average
   return*: no significant difference (Holm). The 90% model confidence set keeps all six hedgers in both markets.
 - **A lead, found afterwards.** The network fine-tuned on real data holds more than one share per call on 9–10% of days, which is a bet, not a hedge.
-  Limiting it to [0, 1] saves 4.7 [−0.5, 10.4] on US stocks and 4.7 [2.0, 8.4] on dollar/real. Post hoc: it needs a fresh test.
+  Limiting it to [0, 1] saves 4.7 [−0.5, 10.4] on US stocks and 4.7 [2.0, 8.4] on dollar/real. Post hoc, so it was tested afresh:
+- **Held to one share, on twelve fresh currencies** (`dhlab.limits`, plan committed first). Networks retrained with the position kept in [0, 1], on the euro, yen, pound,
+  Swiss franc and eight others, 2000–2026 (80,508 windows, 10 bp, % of premium). Against the network without the limit it saves 21.4 [0.7, 33.3]: lower in 11 of 12 currencies, but p = 0.055 after the
+  planned Holm correction, just short. Against the best classical hedger it saves −12.9 [−33.0, 8.8]: no proven edge. Two days rule the price, the Swiss franc's of January
+  2015 and the pound's of June 2016; without the franc the two figures are 8.2 [0.5, 18.3] and 3.4 [−1.4, 10.2]. The test could only find savings of about 34% reliably.
 - **The first real test, simulated training only: not proven.** On 6,828 windows of the US stock market (1928–2026, trailing vol within the training range) the
   mixture network is 0.70 cheaper than tuned WW at 10 bp, but the 95% interval is [−0.10, 0.89]: 30 windows, all from 1929–37, 1987 and
   2020, carry 84% of the weight in tuned WW's price. By CVaR 95 the two are level (0.05 worse, not significant), and since 1950 there is no saving.
@@ -192,11 +196,13 @@ src/dhlab/
   walkforward.py networks fine-tuned on past real returns, tested on later US decades and on dollar/real → results/walkforward.json
   diagnostics.py why no reliable edge there: power, block length, tilted delta, drift removal, regimes → results/diagnostics.json
   quotes.py      bid and ask: networks that hedge a call the dealer owns → results/quotes.json
+  limits.py      networks held between 0 and 1 share, tested on twelve fresh currencies → results/limits.json
   extensions.py  information study (realised vol) and call spread → results/extensions.json
   export.py      weights → site/data/networks.json (plain JSON)
 site/            static site: index.html, tour.html (guided tour), js/engine.js (JS port), worker.js, app.js, note.js, advanced.js,
                  findings.js, charts.js, csv.js, tour.js, hero.js (opening animation), play.js (hedge-it-yourself game),
-                 learned.js (band heatmaps), density.js, schema.js, diag.js, quotes.js
+                 learned.js (band heatmaps), density.js, schema.js, diag.js, quotes.js,
+                 currencies.js, summary.js (main results), fold.js (questions that open)
 tests/         unit tests + JS-vs-Python parity tests (simulators, hedgers, network)
 models/        trained weights (.pt) and loss histories
 results/       results.json, results.md
@@ -206,14 +212,14 @@ results/       results.json, results.md
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev,symbolic]'
-scripts/reproduce.sh          # 234 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
+scripts/reproduce.sh          # 246 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
 ```
 
 Or step by step: `scripts/train_queue.sh scripts/jobs_all.txt 8`, `python -m dhlab.distill`, `python -m dhlab.study`,
 `python -m dhlab.extensions`, `python -m dhlab.advanced`, `python -m dhlab.export`, `pytest`. The real-data test is
 `python -m dhlab.realdata`; with your own prices, `python -m dhlab.realdata --csv prices.csv` (result in results/realdata_local.json, ignored by git).
 The walk-forward test is `scripts/run_walkforward.sh` (15 networks and the evaluation, about ten minutes); `scripts/run_diagnostics.sh`
-(12 networks) and `scripts/run_quotes.sh` (9 networks) run the two follow-ups.
+(12 networks), `scripts/run_quotes.sh` (9 networks) and `scripts/run_limits.sh` (12 networks) run the three follow-ups.
 To view the site: `python scripts/serve.py` (a no-cache static server) or `python -m http.server -d site 8000`.
 
 ## The browser engine
@@ -234,8 +240,8 @@ that the realised-vol, shifted-band, spread and distilled hedgers give the same 
   region that matters is far beyond any simulated path for the hedgers (not for an unhedged call, whose price is set by the largest paths), but it is one more reason to read CVaR too.
 - Under jumps the entropic risk is dominated by a few crash paths. Its intervals are wide and skewed, so read CVaR alongside it.
 - WW is an asymptotic result for small costs under GBM. At 30 bp it is outside the regime it was derived for (hence the tuned width).
-- The Heston parameters are published S&P 500 estimates, but nothing is fitted to option prices. The real-data tests use two
-  markets, one vol quote (trailing realised vol, no implied vol) and overlapping windows of one history each, in which a few crashes weigh
+- The Heston parameters are published S&P 500 estimates, but nothing is fitted to option prices. The real-data tests use US stocks
+  and thirteen exchange rates against the dollar (which move together), one vol quote (trailing realised vol, no implied vol) and overlapping windows of one history each, in which a few crashes weigh
   heavily on the entropic price. In the first test 70% of the windows are calmer than the 15–35% training range.
 - The exact optimum is computed only for GBM with known vol; elsewhere "optimal" is not available, only better or worse.
   The variance swap is marked with the physical Heston dynamics (no variance risk premium) and costs are an assumption.

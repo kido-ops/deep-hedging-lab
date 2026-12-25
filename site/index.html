@@ -21,7 +21,6 @@
       <div class="eyebrow">Research note · interactive</div>
       <h1>Deep Hedging Lab</h1>
       <p class="lede">When every trade costs money, how should a dealer hedge an option? A neural network against the Black-Scholes delta hedge and the Whalley-Wilmott no-transaction band, under transaction costs, jumps and stochastic volatility. Then each one is put in the <em>wrong</em> world to see which breaks first.</p>
-      <dl class="stats" id="hero-stats" aria-live="polite"></dl>
       <div class="hero-ctas">
         <a class="btn primary" href="tour.html">New to this? Take the 2-minute tour <span aria-hidden="true">→</span></a>
         <a class="btn" href="#play">Play the hedging game</a>
@@ -46,11 +45,16 @@
     </figure>
   </div>
   <div class="wrap">
-    <nav class="toc"><a href="tour.html">Guided tour</a><a href="#lab">Interactive lab</a><a href="#play">Hedge it yourself</a><a href="#learned">What the network learned</a><a href="#findings">Findings</a><a href="#fig-frontier">Frontier</a><a href="#fig-grid">Sensitivity</a><a href="#fig-distill">Two-line rule</a><a href="#fig-horizons">Horizons</a><a href="#fig-real">Real data</a><a href="#hard">Harder questions</a><a href="#method">Method</a><a href="#limits">Limitations</a><a href="#refs">References</a><a href="#reproduce">Reproduce</a></nav>
+    <nav class="toc"><a href="tour.html">Guided tour</a><a href="#findings">Main results</a><a href="#lab">Interactive lab</a><a href="#play">Hedge it yourself</a><a href="#study">The study</a><a href="#fig-real">Real markets</a><a href="#hard">Harder questions</a><a href="#method">Method</a><a href="#limits">Limitations</a></nav>
   </div>
 </header>
 
 <main class="wrap">
+  <section class="note" id="findings">
+    <h2>Main results</h2>
+    <div id="summary"><p class="status">Loading study results…</p></div>
+  </section>
+
   <section id="lab">
     <h2>Interactive lab</h2>
     <p class="section-lede">A dealer sells one 30-day at-the-money call on a stock at 100 and hedges by trading the stock daily. Pick a market, a volatility and a transaction cost. Your browser simulates the paths and runs every hedger on the same ones. The blue dashed line is a second network that also watches the path's realised volatility: set the vol input to "stuck at 20%" and move the vol slider to see why that matters. The dotted teal line is a <a href="#fig-distill">six-number formula distilled from the network</a>. Hover any chart for exact values.</p>
@@ -230,8 +234,7 @@
     </div>
   </section>
 
-  <article class="note" id="findings">
-    <h2>Findings</h2>
+  <article class="note">
     <div id="note-body"><p class="status">Loading study results…</p></div>
   </article>
 </main>

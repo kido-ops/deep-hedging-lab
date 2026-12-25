@@ -1,4 +1,5 @@
 // "Seven harder questions": renders data/advanced.json (written by python -m dhlab.advanced).
+import { fold, openAll } from "./fold.js";
 import { drawChart, legend } from "./charts.js";
 import { attachCSV } from "./csv.js";
 
@@ -369,7 +370,8 @@ export function renderAdvanced(host, A) {
         + (t.sig === 0 && lo > 0 ? " The difference does not survive the Holm correction across this section's 20 tests, so read it as likely, not settled." : "");
     }
   }
-  collapse(host, answers(A));
+  fold([...host.querySelectorAll('h3[id^="adv-"]')], answers(A));
+  openAll(host.querySelector("#adv-all"), host);
   for (const [id, name] of [["ta-hopt", "heston-optimum"], ["ta-path", "path-dependent"], ["ta-budget", "training-budget"]])
     if ($(`#${id}`)) attachCSV($(`#${id}`), `deep-hedging-lab-${name}.csv`);
   for (const [id, name] of [["ta-ens", "ensemble"], ["ta-mem", "memory"], ["ta-symf", "symbolic-formulas"], ["ta-sym", "symbolic-rule"]])
@@ -400,24 +402,4 @@ function answers(A) {
     "adv-budget": () => { const R = at(A.budget).rows, g = (r) => r.tests.gru_vs_rv.d[0]; return `Partly: its gap to the simpler network shrinks from ${f(g(R[0]))} to ${f(g(R[R.length - 1]))} with ${R[R.length - 1].steps / R[0].steps}× the training, without closing.`; },
   };
   return (id) => { try { return F[id]?.() ?? ""; } catch { return ""; } };
-}
-
-// Folds every "<h3 id=adv-…> + content" into a <details>; charts are redrawn on opening, since a closed one has no width.
-function collapse(host, answer) {
-  for (const h of [...host.querySelectorAll('h3[id^="adv-"]')]) {
-    const d = document.createElement("details"), s = document.createElement("summary");
-    d.className = "q"; h.before(d);
-    const body = []; for (let n = d.nextSibling; n && !(n !== h && n.nodeName === "H3"); n = n.nextSibling) body.push(n);
-    s.append(h); d.append(s, ...body.filter((n) => n !== h));
-    const a = answer(h.id); if (a) { const p = document.createElement("p"); p.className = "q-a"; p.textContent = a; s.append(p); }
-    d.addEventListener("toggle", () => { if (d.open) window.dispatchEvent(new Event("redraw-note")); });
-  }
-  const all = host.querySelector("#adv-all");
-  all.addEventListener("click", () => {
-    const open = all.getAttribute("aria-pressed") !== "true";
-    host.querySelectorAll("details.q").forEach((d) => { d.open = open; });
-    all.setAttribute("aria-pressed", open); all.textContent = open ? "Close all" : "Open all";
-  });
-  const go = () => { const t = location.hash.length > 1 && host.querySelector(`#${CSS.escape(location.hash.slice(1))}`); if (t) { t.closest("details").open = true; t.scrollIntoView(); } };
-  window.addEventListener("hashchange", go); go();
 }

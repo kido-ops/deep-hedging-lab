@@ -4,6 +4,8 @@ import { renderAdvanced } from "./advanced.js";
 // Every number in the text is read from those files; nothing is typed in by hand.
 import { drawChart, legend } from "./charts.js";
 import { bsDelta, bsPrice, nnBand, ruleBand, wwWidth, DT } from "./engine.js";
+import { fold, openAll, reveal } from "./fold.js";
+import { renderCurrencies, currencyAnswer } from "./currencies.js";
 import { FINDINGS } from "./findings.js";
 import { renderQuotes } from "./quotes.js";
 import { renderDiag } from "./diag.js";
@@ -19,6 +21,21 @@ export const saved = (t) => ({ v: -t.d[0], lo: -t.d[2], hi: -t.d[1], good: t.sig
 export const ciTxt = (s, d = 3) => `${f(s.v, d)} [${f(s.lo, d)}, ${f(s.hi, d)}]`;
 const pTxt = (p) => (p < 0.001 ? "<0.001" : p.toFixed(3));
 const seg = (id, opts, label) => `<div class="seg" id="${id}" role="group" aria-label="${label}">${opts.map(([v, t], i) => `<button data-v="${v}" aria-pressed="${i === 0}">${t}</button>`).join("")}</div>`;
+
+// The line under each question of the study: from the findings, or computed here for the sections that have none.
+function answers(D, F, Q) {
+  const M3 = ["gbm", "heston", "merton"], part = { cost: "lower costs", hedge: "a smaller average loss", variance: "less variance", tail: "a thinner tail" };
+  const top = (m) => { const h = D.at(m, 0.001).hedgers; return Object.keys(part).sort((a, b) => (h.ww.decomp[b] - h.nn.decomp[b]) - (h.ww.decomp[a] - h.nn.decomp[a]))[0]; };
+  const own = {
+    "fig-how": () => "It decides how far the position may drift before a trade is worth its cost. All hedgers face the same paths; the lower the price, the better.",
+    "fig-decomp": () => `Mainly: ${M3.map((m) => `${part[top(m)]} under ${MODEL[m]}`).join(", ")}.`,
+    "fig-grid": () => { const c = D.R.grid.cells; return `Significantly cheaper than Whalley-Wilmott in ${c.filter((x) => x.test.sig === -1).length} of ${c.length} combinations of market, cost and volatility.`; },
+    "fig-quotes": () => { const r = Q.rows, g = r.find((x) => x.model === "gbm" && x.cost === 0.001).hedgers; return `Yes: its bid-ask gap is narrower than the tuned classical band's in ${r.filter((x) => x.tests.nn_vs_ww_tuned.sig === -1).length} of ${r.length} settings (${f(g.nn.spread)} against ${f(g.ww_tuned.spread)} under GBM at 10 bp).`; },
+    "fig-vol": () => { const v = Math.max(...D.R.wrong_vol.map((r) => r.true_vol)), s = (m) => D.wv(m, v); return `Every hedger pays for it. With a true vol of ${Math.round(100 * v)}% and a 20% quote, the network still saves ${f(s("gbm").hedgers.ww.price - s("gbm").hedgers.nn.price)} against Whalley-Wilmott under GBM.`; },
+    "fig-horizons": () => { const h = D.R.horizons, n = h.filter((r) => r.tests.nn_vs_ww_tuned.sig === -1).length; return `The network is significantly cheaper than the tuned band in ${n} of ${h.length} cases.`; },
+  };
+  return (id) => { try { return F[id]?.line ?? own[id]?.() ?? ""; } catch { return ""; } };
+}
 
 // Data access shared by the text (findings.js) and the figures.
 export function dataset(R, E) {
@@ -41,14 +58,18 @@ export function dataset(R, E) {
   return { R, E, at, cx, wv, fr, obj, info, sp, recovered, regret, costs: R.config.costs };
 }
 
-export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
+export function renderNote(el, R, nets, E, RD, A, WF, DG, Q, L) {
   const D = dataset(R, E);
-  D.RD = RD; D.nets = nets; D.WF = WF; D.DG = DG;
+  D.RD = RD; D.nets = nets; D.WF = WF; D.DG = DG; D.L = L;
   const n = R.config.n_paths.toLocaleString("en-US");
-  const hasExt = !!E;
+  const hasExt = !!E, F = FINDINGS(D, { f, saved, ciTxt, MODEL, bp });
 
   el.innerHTML = `
-  <p>Every comparison below runs all hedgers on the same ${n} fresh simulated paths, so differences are paired. Network results are the
+  <h2 id="study">The study</h2>
+  <p>Each question opens to its method, charts and tables. The line under it is the answer. <button class="btn btn-sm" id="study-all" aria-pressed="false">Open all</button></p>
+
+  <h3 id="fig-how">How does the neural hedger work, and how is it judged?</h3>
+  <p>Every comparison runs all hedgers on the same ${n} fresh simulated paths, so differences are paired. Network results are the
   <strong>mean over three independently trained seeds</strong>. Brackets are 95% intervals from a paired percentile bootstrap of that seed mean
   (${R.config.n_boot.toLocaleString("en-US")} resamples). Each table or figure is one family of tests; p-values come from the bootstrap standard error, and a difference is called
   significant only after a Holm (1979) correction for the number of tests in that family. The headline metric is the <em>indifference price</em>: the premium a dealer
@@ -59,9 +80,8 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
     <figcaption>How the neural hedger works. The network does not choose the position; it chooses how far the position may drift from the Black-Scholes delta before a trade is worth its cost.
     Solid arrows: one trading day. Dashed: what one day passes to the next. Dotted: training.</figcaption></figure>
 
-  ${FINDINGS(D, { f, saved, ciTxt, MODEL, bp })}
-
-  <h3 id="fig-price">Price vs transaction cost</h3>
+  <h3 id="fig-price">Does the network beat the classical formulas?</h3>
+  ${F["fig-price"]?.text ?? ""}
   <figure>
     ${seg("f1-model", [["gbm", "GBM"], ["merton", "Jumps"], ["heston", "Heston"]], "Market model for the price chart")}
     <canvas id="f1"></canvas><div class="legend" id="f1-legend"></div>
@@ -71,7 +91,11 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
   </figure>
   <div class="scroll"><table id="t1"></table></div>
 
-  <h3 id="fig-frontier">Where the edge comes from: the cost–risk frontier</h3>
+  <h3 id="fig-dh">Is it the network, or its shape?</h3>
+  ${F["fig-dh"].text}
+
+  <h3 id="fig-frontier">Where does the edge come from?</h3>
+  ${F["fig-frontier"]?.text ?? ""}
   <figure>
     <div class="ctl-row">${seg("f5-model", [["gbm", "GBM"], ["merton", "Jumps"], ["heston", "Heston"]], "Market model for the frontier")}
     ${seg("f5-cost", R.config.frontier_costs.map((c) => [c, `${bp(c)} bp`]), "Cost for the frontier")}</div>
@@ -81,7 +105,8 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
     A hedger <em>below</em> that curve gets less risk for the same cost: something no choice of width can buy. Hover a point for its numbers.</figcaption>
   </figure>
 
-  <h3 id="fig-decomp">What the saving is made of</h3>
+  <h3 id="fig-decomp">What is the saving made of?</h3>
+  ${F["fig-decomp"]?.text ?? ""}
   <figure>
     ${seg("f6-cost", [[0.001, "10 bp"], [0.003, "30 bp"]], "Cost for the decomposition")}
     <div class="decomp" id="f6"></div>
@@ -90,13 +115,15 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
     the <em>network's</em> price is below Whalley-Wilmott's (right = saving); each market has its own scale. Seed means.</figcaption>
   </figure>
 
-  <h3 id="fig-grid">Where the network wins: cost × volatility</h3>
+  <h3 id="fig-grid">Where does the network win?</h3>
+  ${F["fig-grid"]?.text ?? ""}
   <p>The network's saving against textbook Whalley-Wilmott, in % of WW's price, over the whole range it was trained on (seed means, ${R.grid.n_paths.toLocaleString("en-US")} paths per cell).
   Hatched cells are not significant after Holm correction across the grid.</p>
   <div class="grid3" id="f9"></div>
   <div class="hm-legend" id="f9-legend"></div>
 
-  <h3 id="fig-distill">A two-line rule distilled from the network</h3>
+  <h3 id="fig-distill">Can it be written as a formula?</h3>
+  ${F["fig-distill"]?.text ?? ""}
   <p>Can the network be replaced by a formula? We regress the log distance of each band edge from delta, on the states the network visits,
   on the log of the textbook Whalley-Wilmott half-width W and the standardised moneyness z = log(S/K)/(σ√τ):</p>
   <p class="formula">upper = Δ + e<sup>u₀</sup> W<sup>u₁</sup> e<sup>u₂ z</sup> &nbsp;&nbsp; lower = Δ − e<sup>l₀</sup> W<sup>l₁</sup> e<sup>l₂ z</sup></p>
@@ -111,7 +138,8 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
     Whalley-Wilmott's band is symmetric by construction; the learned band and the rule are not.</figcaption>
   </figure>
 
-  <h3 id="fig-objectives">Who is hedging? Risk aversion and the objective</h3>
+  <h3 id="fig-objectives">Does the best hedge depend on who is hedging?</h3>
+  ${F["fig-objectives"]?.text ?? ""}
   <p>The same network trained for different dealers: entropic risk with aversion a = 0.5, 1, 2 and 5, and expected shortfall (CVaR 95).
   Every network is scored under every criterion on the same paths (10 bp, vol 20%). Whalley-Wilmott gets the matching aversion in its width formula.
   Lower is better; the best value in each column is bold, and the network trained for that column is outlined.</p>
@@ -119,9 +147,10 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
   <div class="scroll"><table class="obj" id="t3"></table></div>
   <p class="hint" id="t3-note"></p>
 
-  <div id="quotes-sec"></div>
+  ${Q ? `<h3 id="fig-quotes">Does it also give a better quote, to buy and to sell?</h3><div id="quotes-sec"></div>` : ""}
 
-  <h3 id="fig-cross">Misspecification: train on one world, hedge in another</h3>
+  <h3 id="fig-cross">What if it is trained on the wrong market?</h3>
+  ${F["fig-cross"]?.text ?? ""}
   <p>Each network is evaluated on paths from every model at 10 bp. Cells show the price saved against Whalley-Wilmott, which needs no training,
   so it is equally (mis)specified everywhere. Green: the network is significantly better after Holm correction. Red: significantly worse. Grey: can't tell.
   The last column is the worst-case <em>regret</em>: how much more expensive the network is than the network trained on the right model.</p>
@@ -129,7 +158,8 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
   <figcaption style="margin-bottom:24px">Rows: training model. Columns: model generating the test paths. Below each cell: 95% CI, and how many of the three
   training seeds point the same way on their own.</figcaption>
 
-  <h3 id="fig-vol">Misspecified vol level</h3>
+  <h3 id="fig-vol">What if the volatility quote is wrong?</h3>
+  ${F["fig-vol"]?.text ?? ""}
   <figure>
     <canvas id="f3"></canvas><div class="legend" id="f3-legend"></div>
     <figcaption>Every hedger uses 20% vol while the true level varies (10 bp). Solid with CIs: WW price minus the network's price.
@@ -137,7 +167,8 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
   </figure>
 
   ${hasExt ? `
-  <h3 id="fig-info">What realised volatility is worth, and who earns it</h3>
+  <h3 id="fig-info">What is realised volatility worth, and who earns it?</h3>
+  ${F["fig-info"]?.text ?? ""}
   <p>A network that also watches the path's realised volatility (an EWMA of squared returns, λ = 0.9) can correct a wrong quote. To tell apart the
   value of that <em>information</em> from the value of <em>learning</em>, the classical hedgers get the same input: BS delta and Whalley-Wilmott
   recomputed every day at the realised vol instead of the quote (“+RV”), and a tuned-width version of the latter. The fair comparison for the
@@ -150,7 +181,8 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
   </figure>
   <div class="scroll"><table id="t4"></table></div>
 
-  <h3 id="fig-spread">A payoff the formulas were not built for: the call spread</h3>
+  <h3 id="fig-spread">What about a payoff the formulas were not built for?</h3>
+  ${F["fig-spread"]?.text ?? ""}
   <p>Short the 100 call, long the 105 call. The payoff is capped, and gamma changes sign near 103, so the textbook band (driven by Γ²) collapses to
   zero width exactly where the hedge flips. A band network trained on the spread is compared with delta, textbook and tuned WW.</p>
   <figure>
@@ -159,12 +191,13 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
     <figcaption>Indifference price of the short 100/105 call spread vs cost, 95% CIs, seed means.</figcaption>
   </figure>` : ""}
 
-  <h3 id="fig-horizons">Longer contracts and finer rebalancing</h3>
+  <h3 id="fig-horizons">Do longer contracts and finer rebalancing change it?</h3>
+  ${F["fig-horizons"]?.text ?? ""}
   <p>Does the edge survive a different contract? Separate networks were trained for a 60-day option rebalanced daily and for the 30-day option
   rebalanced twice a day (same budget, 3 seeds each), and compared with the classical hedgers at 10 bp. Leland's adjustment uses the actual rebalancing interval.</p>
   <div class="scroll"><table id="t5"></table></div>
 
-  <h3 id="fig-real">Out of sample: real markets</h3>
+  <h2 id="fig-real">Real markets</h2>
   <div id="real-body"></div>
 
   <h2 id="hard">Thirteen harder questions</h2>
@@ -202,7 +235,7 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
     <li>For a short call hedged with less than one share, the exact entropic risk is infinite under lognormal prices: the loss grows with the price and its exponential has no mean. Every finite number here comes from a finite sample or grid; at 20% vol over 30 days the region that matters lies far beyond any simulated path, but it is one more reason to read CVaR too.</li>
     <li>Entropic risk under jumps is dominated by a few extreme paths. Its CIs are wide and skewed, so read CVaR alongside it.</li>
     <li>WW is an asymptotic small-cost result for exponential utility under GBM. At 30 bp it is well outside the regime it was derived for, which is why a tuned width is also reported.</li>
-    <li>The Heston parameters are published S&amp;P 500 estimates, but nothing here is fitted to option prices. ${D.RD ? "The real-data tests cover two markets, one vol quote (trailing realised vol, no implied vol) and overlapping windows of a single history each. The US results of the first test were known when the second was designed." : "The study is run on simulated data; the real-data test is optional and was not run for this build."}</li>
+    <li>The Heston parameters are published S&amp;P 500 estimates, but nothing here is fitted to option prices. ${D.RD ? "The real-data tests cover US stocks and thirteen exchange rates against the dollar, which move together, with one vol quote (trailing realised vol, no implied vol) and overlapping windows of a single history each. The US results of the first test were known when the second was designed." : "The study is run on simulated data; the real-data test is optional and was not run for this build."}</li>
     <li>The networks never see the Heston variance while the KMK band does, so KMK has an information advantage. Its band uses small-cost asymptotics and a frozen-v̄ approximation, not the exact Heston solution.</li>
     <li>The browser lab uses a JavaScript port of pfhedge's samplers with a different RNG. Its numbers match the Python study statistically (tested), not path for path; the hedgers themselves match path by path.</li>
   </ul>
@@ -296,6 +329,11 @@ scripts/reproduce.sh          # trains every network, runs both studies, exports
   window.addEventListener("redraw-note", draw);
   draw(); tables();
   if (Q) renderQuotes(el.querySelector("#quotes-sec"), Q);
+  fold(["method", "limits", "related", "refs", "reproduce"].map((k) => el.querySelector(`#${k}`)), (k) => ({ limits: "What these results do not show.", method: "Contract, markets, hedgers, training and statistics.", related: "Where these ideas come from.", refs: "Papers cited on this page.", reproduce: "Commands to run everything again." }[k]));
+  fold([...el.querySelectorAll("#study ~ h3[id^=fig-]")].filter((h) => !h.closest("details")), answers(D, F, Q));
+  openAll(el.querySelector("#study-all"), el);
+  const go = () => reveal(decodeURIComponent(location.hash.slice(1)));
+  window.addEventListener("hashchange", go); go();
   let figs = 0; el.querySelectorAll("figure > figcaption").forEach((c) => c.insertAdjacentHTML("afterbegin", `<b class="fig-n">Figure ${++figs}.</b>`));
   // mark tables that have more to the right, so the edge shows a shadow
   const edge = (b) => b.classList.toggle("more", b.scrollWidth - b.clientWidth - b.scrollLeft > 4);
@@ -551,6 +589,10 @@ function tableHorizons(t, D) {
 
 // The walk-forward test (dhlab.walkforward): networks trained for real markets against the best classical hedger chosen on the past.
 const pp = (x, d = 1) => f(100 * x, d);  // scores are fractions of the option premium, shown in percent
+function walkAnswer(W) {
+  const s = (m) => saved(W.rows.find((r) => r.market === m && r.sample === "all" && r.cost === W.main_cost).tests.hist_vs_classical), us = s("us"), br = s("brl");
+  return `${us.good || br.good ? "In part" : "Not reliably"}: trained on the past and tested on what came after, it saves ${pp(us.v)}% of the premium on US stocks and ${pp(br.v)}% on dollar/real${us.good || us.bad || br.good || br.bad ? "" : ", neither distinguishable from zero"}.`;
+}
 function renderWalk(host, W) {
   const row = (m, s, c = W.main_cost) => W.rows.find((r) => r.market === m && r.sample === s && r.cost === c);
   const us = row("us", "all"), br = row("brl", "all"), ct = W.control.find((c) => c.cost === W.main_cost);
@@ -595,9 +637,11 @@ function renderWalk(host, W) {
 const SAMPLE = { in_range: "Quote within 15–35% (primary)", all: "All windows, quote clipped", "1926-1949": "Primary, 1926–1949", "1950-1999": "Primary, 1950–1999", "2000 on": "Primary, 2000 on" };
 function renderReal(host, D) {
   const RD = D.RD;
-  host.innerHTML = `<div id="real-wf"></div><div id="real-why"></div><div id="real-main"></div><div id="own-data"></div>`;
+  host.innerHTML = `${D.WF ? `<div><h3 id="real-walk">Does the edge survive on real markets?</h3><div id="real-wf"></div></div>` : ""}${D.L ? `<div><h3 id="fig-currencies">And on twelve currencies it never saw?</h3><div id="real-fx"></div></div>` : ""}<div id="real-why"></div><div id="real-main"></div><div id="own-data"></div>`;
   if (D.WF) renderWalk(host.querySelector("#real-wf"), D.WF);
+  if (D.L) renderCurrencies(host.querySelector("#real-fx"), D.L);
   if (D.DG) renderDiag(host.querySelector("#real-why"), D.DG);
+  fold([...host.querySelectorAll("#real-walk, #fig-currencies")], (id) => (id === "real-walk" ? walkAnswer(D.WF) : currencyAnswer(D.L)));
   const main = host.querySelector("#real-main");
   renderOwnData(host.querySelector("#own-data"), D.nets, D.WF);
   if (!RD) {

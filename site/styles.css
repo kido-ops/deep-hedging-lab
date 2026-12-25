@@ -255,7 +255,7 @@ details.q[open] > summary::after { transform: rotate(-135deg); top: 28px; }
 details.q > summary h3 { margin: 0; }
 details.q > summary:hover h3 { color: var(--accent); }
 details.q > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-article.note .q-a { margin: 4px 0 0; font: 15px/1.5 var(--font-ui); color: var(--muted); }
+.q-a, article.note .q-a { margin: 4px 0 0; font: 15px/1.5 var(--font-ui); color: var(--muted); }
 details.q[open] { padding-bottom: 24px; }
 article.note .scroll td.ci { white-space: normal; min-width: 142px; }
 @media (min-width: 1080px) { #t6, #t-distill, #ta-rough, #ta-path { font-size: 13px; } :is(#t6, #t-distill, #ta-rough, #ta-path) :is(th, td) { padding: 6px 5px; } :is(#t6, #t-distill, #ta-rough, #ta-path) th { font-size: 11.5px; } :is(#t6, #t-distill, #ta-rough, #ta-path) .num { font-size: 12px; } :is(#t6, #t-distill, #ta-rough, #ta-path) td.ci { min-width: 128px; } }
@@ -326,3 +326,14 @@ article.note .hint { font: 14px/1.5 var(--font-fig); color: var(--muted); }
 .csv-btn { font: 13px var(--font-fig); }
 .fr.sub.hit .fl { color: var(--ink); } .fr.sub.hit .b { opacity: 1; } .fr.sub.hit .d { background: var(--nn); border: 0; } .fl b { color: var(--ink); }
 @media (max-width: 620px) { article.note table.gap { font-size: 12px; } article.note table.gap :is(th, td) { padding: 5px 1px; } article.note table.gap tbody th { padding-right: 4px; } }
+
+/* the three main results */
+.keys { list-style: none; margin: 18px 0 28px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+.keys li { border-top: 2px solid var(--ink); padding-top: 12px; }
+.key-v { display: block; font: 600 clamp(28px, 3.6vw, 38px)/1.1 var(--font-serif); color: var(--ink); }
+.keys h3 { margin: 8px 0 4px; font-size: 18px; line-height: 1.35; }
+.keys p { margin: 0; font-size: 15px; line-height: 1.55; }
+@media (max-width: 760px) { .keys { grid-template-columns: 1fr; gap: 20px; } }
+details.q > summary h2 { margin: 0; }
+details.q > summary:hover h2 { color: var(--accent); }
+:is(section, article, details.q, .note h2, .note h3)[id], details.q :is(h2, h3) { scroll-margin-top: 20px; }

@@ -1,6 +1,8 @@
 import { drawChart, legend, niceTicks } from "./charts.js";
 import { drawDensity, densityScale } from "./density.js";
 import { renderNote } from "./note.js";
+import { renderSummary } from "./summary.js";
+import { fold } from "./fold.js";
 import { startHero } from "./hero.js";
 import { startPlay } from "./play.js";
 import { startLearned } from "./learned.js";
@@ -178,21 +180,8 @@ startPlay().catch((e) => { $("play-day").textContent = "game unavailable: " + e.
 startHero().catch((e) => { $("hero-title").textContent = "animation unavailable: " + e.message; });
 
 const optional = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), optional("data/extensions.json"), optional("data/realdata.json"), optional("data/advanced.json"), optional("data/walkforward.json"), optional("data/diagnostics.json"), optional("data/quotes.json")])
-  .then(([res, nets, ext, real, adv, wf, dg, q]) => { heroStats(res, ext); renderNote($("note-body"), res, nets, ext, real && real.rows ? real : null, adv, wf, dg, q); })
+Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), optional("data/extensions.json"), optional("data/realdata.json"), optional("data/advanced.json"), optional("data/walkforward.json"), optional("data/diagnostics.json"), optional("data/quotes.json"), optional("data/limits.json")])
+  .then(([res, nets, ext, real, adv, wf, dg, q, lim]) => { renderSummary($("summary"), res, wf, lim); fold([document.querySelector("#learned h2")], () => "Its no-trade band as a map, next to the classic one."); renderNote($("note-body"), res, nets, ext, real && real.rows ? real : null, adv, wf, dg, q, lim); })
   .catch((e) => { $("note-body").innerHTML = `<p class="status">Could not load results: ${e.message}</p>`; });
 
 // Three headline numbers, computed from the study files rather than typed in.
-function heroStats(res, ext) {
-  const at = (m, c) => res.in_model.find((r) => r.model === m && r.cost === c);
-  const j = at("merton", 0.001).hedgers;
-  const cells = res.in_model.filter((r) => r.cost > 0);
-  const wins = cells.filter((r) => ["ww", "delta", "leland", "ww_tuned"].every((b) => r.tests[`nn_vs_${b}`].sig === -1)).length;
-  const rec = ["gbm", "heston", "merton"].map((m) => { const h = at(m, 0.001).hedgers; return (h.ww.price - h.distilled.price) / (h.ww.price - h.nn.price); });
-  const items = [
-    [`${Math.round((100 * (j.ww.price - j.nn.price)) / j.ww.price)}%`, "lower hedging price than Whalley-Wilmott when the stock can jump (10 bp cost)"],
-    [`${wins}/${cells.length}`, "market and cost settings where the network beats every classical hedger, Holm-corrected"],
-    [`${Math.round(100 * Math.min(...rec))}%+`, "of that edge recovered by a six-number formula distilled from the network"],
-  ];
-  $("hero-stats").innerHTML = items.map(([v, l]) => `<div><dt>${v}</dt><dd>${l}</dd></div>`).join("");
-}

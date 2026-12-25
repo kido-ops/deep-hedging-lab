@@ -18,6 +18,7 @@ scripts/run_jobs_steps.sh scripts/jobs_iter7.txt "$N"   # training budgets, path
 scripts/run_walkforward.sh                      # 15 networks for real markets, results/walkforward.json (US and dollar/real, aggregates only)
 scripts/run_diagnostics.sh                      # 12 networks, results/diagnostics.json (why no reliable edge on real markets)
 scripts/run_quotes.sh                           # 9 networks, results/quotes.json (bid and ask)
+scripts/run_limits.sh                           # 12 networks, results/limits.json (held to 0-1 share, twelve fresh currencies)
 "$PY" -m dhlab.export
 "$PY" scripts/results_table.py > results/results.md
 "$PY" -m pytest -q

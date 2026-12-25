@@ -83,13 +83,14 @@ export function renderOwnData(host, nets, W) {
       if (me !== turn) return;
       const pick = W.choice[String(cost)]["2010"];
       const res = [["BS delta", () => HEDGERS.delta()], ["Best classical, chosen on US data to 2009", classical(pick)], ["Network, simulated training only", () => HEDGERS.nn(nets.wide)],
-        ["Network, plus US data to 2009", () => HEDGERS.nn(nets["hist-2010"])]].map(([n, p]) => [n, runWindows(wins, p, cost)]);
+        ["Network, plus US data to 2009", () => HEDGERS.nn(nets["hist-2010"])],
+        ...(nets["limit-2010"] ? [["Same, limited to 0–1 share", () => HEDGERS.limited(nets["limit-2010"])]] : [])].map(([n, p]) => [n, runWindows(wins, p, cost)]);
       const min = (k) => Math.min(...res.map(([, r]) => r[k])), cell = (r, k) => `<td class="num ${r[k] === min(k) ? "best" : ""}">${(100 * r[k]).toFixed(1)}</td>`;
       $("#own-table").innerHTML = "<thead><tr><th>Hedger</th><th>Price, % of premium</th><th>CVaR 95, %</th><th>Std, %</th><th>Shares traded</th></tr></thead><tbody>"
         + res.map(([n, r]) => `<tr><td>${n}</td>${cell(r, "price")}${cell(r, "cvar95")}${cell(r, "std")}<td class="num">${r.turnover.toFixed(2)}</td></tr>`).join("") + "</tbody>";
       const out = wins.filter((w) => w.quote < VOL_LO || w.quote > VOL_HI).length;
       status.textContent = `${wins.length.toLocaleString("en-US")} overlapping windows, ${wins[0].start} to ${wins[wins.length - 1].start}${out ? `; in ${out.toLocaleString("en-US")} the vol quote was clipped to 5–60%` : ""}. Lower is better. `
-        + "One trained network of each kind and no confidence intervals, so small differences mean little. For US stocks before 2010, the last network and the classical choice have already seen the data.";
+        + "One trained network of each kind and no confidence intervals, so small differences mean little. For US stocks before 2010, the networks trained on US data and the classical choice have already seen the data.";
     }, 30);
   };
   $("#own-file").addEventListener("change", async (e) => {

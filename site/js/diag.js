@@ -55,7 +55,7 @@ export function renderDiag(host, G) {
   <p><strong>Where it stops hedging.</strong> Far above the strike the network holds more than one share per option sold, which no hedge of a call needs: it is a bet that the price keeps rising. It happens on
   ${mk.map((m) => `${pp(M[m].capped.over)}% of the days on ${NAMES[m]}`).join(" and ")} (at most ${mk.map((m) => num(M[m].capped.max, 2)).join(" and ")} shares). Limiting the same networks to between 0 and 1 share
   saves ${mk.map((m) => `${ci(flip(T2(m, "hist_cap_vs_hist").d))} on ${NAMES[m]}`).join(" and ")}. The network trained on simulations alone barely changes under the limit, so the habit was picked up from the real past data. Against the best classical hedger, the limited network saves
-  ${mk.map((m) => `${ci(flip(T2(m, "hist_cap_vs_classical").d))} (${NAMES[m]})`).join(" and ")}. This check was added after seeing the table above, so it is a lead for a next test, not evidence.</p>
+  ${mk.map((m) => `${ci(flip(T2(m, "hist_cap_vs_classical").d))} (${NAMES[m]})`).join(" and ")}. This check was added after seeing the table above, so it is a lead, not evidence; the <a href="#fig-currencies">twelve currencies</a> are the test.</p>
 
   <figure class="wide"><div class="fig3" id="dg-tr">${G.traces.map((t, j) => `<div><p class="chart-title">(${"abc"[j]}) ${t.name}</p>${["spot", "units", "pl"].map((k) => `<canvas data-t="${j}" data-k="${k}"></canvas>`).join("")}</div>`).join("")}</div>
     <div class="legend" id="dg-leg2"></div><figcaption>Three dollar/real episodes, day by day. Top: the exchange rate, start = 100. Middle: dollars held per option sold. Bottom: running P&amp;L with the option marked at the starting quote, in % of the premium,

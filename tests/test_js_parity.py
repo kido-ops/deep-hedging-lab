@@ -132,6 +132,7 @@ console.log(JSON.stringify({ pl: Array.from(r.pl), unit: Array.from(r.unit) }));
 def test_own_prices_panel_matches_the_walkforward_scoring():
     """The site's price-file panel gives the same numbers as dhlab.walkforward on the same prices."""
     from dhlab import realdata, walkforward as wf
+    from dhlab.diagnostics import Capped
     from dhlab.metrics import _STATS, entropic  # the study's CVaR: the worst floor(5% of n) windows
 
     gen = torch.Generator().manual_seed(3)
@@ -142,12 +143,12 @@ def test_own_prices_panel_matches_the_walkforward_scoring():
     spot, quote, _ = realdata.windows(dates, close)
     quote = quote.clamp(*wf.VOL_WIDE)
     picks = [("delta", 0.0), ("delta_rv", 0.0), ("ww", 0.7), ("ww_rv", 1.4)]
-    hedgers = [wf.classical(*c, quote) for c in picks] + [wf.load("wide", 0), wf.load("hist", 0, "2010")]
+    hedgers = [wf.classical(*c, quote) for c in picks] + [wf.load("wide", 0), wf.load("hist", 0, "2010"), Capped(wf.load("limit", 0, "2010"))]
     js = run_node(
         f"""const O = await import('{(ROOT / "site" / "js" / "owndata.js").as_uri()}');
-        const w = O.windowsOf(P), make = [...P.picks.map(O.classical), ...P.nets.map((n) => () => E.HEDGERS.nn(n))];
+        const w = O.windowsOf(P), make = [...P.picks.map(O.classical), ...P.nets.map((n, i) => () => (i === 2 ? E.HEDGERS.limited(n) : E.HEDGERS.nn(n)))];
         console.log(JSON.stringify(make.map((m) => O.runWindows(w, m, 0.001))));""",
-        {"dates": dates, "close": close.tolist(), "picks": picks, "nets": [net_to_dict(h) for h in hedgers[4:]]},
+        {"dates": dates, "close": close.tolist(), "picks": picks, "nets": [net_to_dict(getattr(h, "inner", h)) for h in hedgers[4:]]},
     )
     for h, got in zip(hedgers, js):
         with torch.no_grad():

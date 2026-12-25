@@ -10,8 +10,7 @@ export function renderQuotes(host, Q) {
   const at = (m, c = 0.001) => cells.find((r) => r.model === m && r.cost === c);
   const cut = (m) => { const h = at(m).hedgers; return Math.round(100 * (1 - h.nn.spread / h.ww.spread)); }, g = at("gbm").hedgers;
   const tally = (k) => `${wins(k)} of ${cells.length} cells${losses(k) ? ` and wider in ${losses(k)}` : ""}`;
-  host.innerHTML = `<h3>Both sides of the quote: bid and ask</h3>
-  <p>A dealer also buys options. A second set of networks learned to hedge a call the dealer <em>owns</em>. The ask is what the dealer must charge to sell; the bid is the most they can pay to buy.
+  host.innerHTML = `<p>A dealer also buys options. A second set of networks learned to hedge a call the dealer <em>owns</em>. The ask is what the dealer must charge to sell; the bid is the most they can pay to buy.
   The gap between them holds only trading cost and the risk no hedge removes, so better hedging means a tighter quote. Under GBM at 10 bp the network quotes ${f(g.nn.bid, 2)} / ${f(g.nn.ask, 2)} and
   Whalley-Wilmott ${f(g.ww.bid, 2)} / ${f(g.ww.ask, 2)}.</p>
   <p>The network's gap is significantly narrower than textbook Whalley-Wilmott's in ${tally("nn_vs_ww")}, and than the version with tuned widths in ${tally("nn_vs_ww_tuned")}. At 10 bp it is

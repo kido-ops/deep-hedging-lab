@@ -56,11 +56,11 @@ def main() -> None:
         for m in models:
             if model_path(m, EXPORT_SEED, variant, product).exists():
                 nets[tag(m, variant, product)] = net_to_dict(load_net(m, EXPORT_SEED, variant, product))
-    for kind, fold in (("wide", None), ("hist", "2010")):  # the walk-forward networks behind "Try it on your own prices"
+    for kind, fold in (("wide", None), ("hist", "2010"), ("limit", "2010")):  # the walk-forward networks behind "Try it on your own prices"
         if net_path(kind, EXPORT_SEED, fold).exists():
             nets[f"{kind}-{fold}" if fold else kind] = net_to_dict(load(kind, EXPORT_SEED, fold))
     (out / "networks.json").write_text(json.dumps(nets, separators=(",", ":")))
-    for name in ["results.json", "extensions.json", "distilled.json", "realdata.json", "walkforward.json", "diagnostics.json", "quotes.json", "advanced.json"]:
+    for name in ["results.json", "extensions.json", "distilled.json", "realdata.json", "walkforward.json", "diagnostics.json", "quotes.json", "limits.json", "advanced.json"]:
         res = ROOT / "results" / name
         if res.exists():
             shutil.copy(res, out / name)

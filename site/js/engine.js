@@ -176,6 +176,7 @@ export const HEDGERS = {
     return clamp(prev, d - w, d + w);
   },
   nn: (net) => (lm, tau, vol, cost, prev, rv) => { const [lo, hi] = nnBand(net, lm, tau, vol, cost, rv); return clamp(prev, lo, hi); },
+  limited: (net) => { const h = HEDGERS.nn(net); return (...a) => clamp(h(...a), 0, 1); }, // dhlab.diagnostics.Capped: never more than one share
   rule: (rule) => (lm, tau, vol, cost, prev) => { const [lo, hi] = ruleBand(rule, lm, tau, vol, cost); return clamp(prev, lo, hi); },
 };
 

@@ -542,3 +542,41 @@ def test_walkforward_never_trains_on_its_test_period():
     assert all((e < "1950") == bool(k) for e, k in zip(ends, keep))
     for day in ("1950-01-03", "1969-12-31", "1970-01-02", "1987-10-19", "2010-01-04", "2026-01-02"):
         assert wf.FOLDS[wf.fold_of(day)][0] <= day[:4] and wf.fold_of(day) <= day
+
+
+def test_diagnostics_building_blocks():
+    """Drift removal, the tilted band, the power formula, masked prices and the model confidence set on cases with known answers."""
+    from dhlab import diagnostics as dg
+    from dhlab.walkforward import classical, score_pl
+
+    gen = torch.Generator().manual_seed(3)
+    ret = 0.01 * torch.randn(400, 30, generator=gen) + 0.002
+    spot = 100 * torch.exp(torch.cat([torch.zeros(400, 1), ret.cumsum(1)], 1))
+    flat = dg.flatten(spot)
+    assert abs((flat[:, 1:] / flat[:, :-1]).mean().item() - 1) < 1e-5 and torch.equal(flat[:, 0], spot[:, 0])
+    quote = torch.full((400,), 0.2)
+    a, b = (score_pl(h, spot, quote, 0.001)[0] for h in (dg.Tilted(1.0, 0.7, quote), classical("ww", 0.7, quote)))
+    assert torch.allclose(a, b)  # holding 100% of delta is plain Whalley-Wilmott
+    assert abs(dg.power(0, 1) - 0.05) < 1e-3 and abs(dg.power(2.8016, 1) - 0.80) < 1e-3
+    pl = {"a": a, "b": b - 0.1}
+    everyone = torch.ones(400, dtype=torch.bool)
+    point, lo, hi = dg.masked_diff(pl, ["a"], ["b"], everyone, 100)
+    assert all(abs(v + 0.1) < 1e-5 for v in (point, lo, hi))  # a constant 0.1 more P&L is exactly 0.1 cheaper
+    x = torch.randn(3000, generator=gen, dtype=torch.float64).abs()
+    noise = torch.randn(2, 3000, generator=gen, dtype=torch.float64)
+    mcs = dg.confidence_set({"good": x, "same": x + 0.1 * noise[0], "bad": x + 0.5 + 0.1 * noise[1]}, 400, 20)
+    assert mcs["good"]["in"] and mcs["same"]["in"] and not mcs["bad"]["in"]
+    v = dg.option_value(torch.full((31,), 110.0), torch.tensor(0.2))
+    assert v[0] > 10 and abs(v[-1].item() - 10) < 1e-4
+
+
+def test_owning_the_call_mirrors_selling_it():
+    """With no cost and no hedge error the two sides cancel; the unhedged P&L of one is minus the other's."""
+    from dhlab.markets import CALL, LONG
+
+    spot = Market("gbm", 0.2).simulate(2000, generator_seed=1)
+    for hedger in (NoHedge, BSDelta):
+        short, long_ = (hedge_pl(spot, rollout(hedger(p), spot, 0.2, 0.0), 0.0, p) for p in (CALL, LONG))
+        assert torch.allclose(short, -long_, atol=1e-3)
+    short, long_ = (rollout(WhalleyWilmott(product=p), spot, 0.2, 0.002) for p in (CALL, LONG))
+    assert torch.allclose(short, -long_, atol=1e-4)  # the band depends on gamma squared, so the trades mirror too

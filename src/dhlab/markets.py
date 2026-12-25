@@ -196,7 +196,8 @@ SPREAD = Product("spread", ((STRIKE, 1.0), (105.0, -1.0)))
 # A near-digital: ten 99.5/100.5 call spreads, i.e. a cash-or-nothing option paying $10 above 100
 # smoothed over one dollar. Its gamma near the strike explodes as expiry approaches.
 DIGITAL = Product("digital", ((99.5, 10.0), (100.5, -10.0)))
-PRODUCTS = {p.name: p for p in (CALL, SPREAD, DIGITAL)}
+LONG = Product("long", ((STRIKE, -1.0),))  # the other side of the trade: the dealer owns the call
+PRODUCTS = {p.name: p for p in (CALL, SPREAD, DIGITAL, LONG)}
 
 
 def payoff(spot: torch.Tensor, product: Product = CALL) -> torch.Tensor:

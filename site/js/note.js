@@ -1,9 +1,12 @@
+import { SCHEMA } from "./schema.js";
 import { renderAdvanced } from "./advanced.js";
 // Renders the research note from results.json (dhlab.study) and extensions.json (dhlab.extensions).
 // Every number in the text is read from those files; nothing is typed in by hand.
 import { drawChart, legend } from "./charts.js";
 import { bsDelta, bsPrice, nnBand, ruleBand, wwWidth, DT } from "./engine.js";
 import { FINDINGS } from "./findings.js";
+import { renderQuotes } from "./quotes.js";
+import { renderDiag } from "./diag.js";
 import { attachCSV } from "./csv.js";
 import { renderOwnData } from "./owndata.js";
 
@@ -38,9 +41,9 @@ export function dataset(R, E) {
   return { R, E, at, cx, wv, fr, obj, info, sp, recovered, regret, costs: R.config.costs };
 }
 
-export function renderNote(el, R, nets, E, RD, A, WF) {
+export function renderNote(el, R, nets, E, RD, A, WF, DG, Q) {
   const D = dataset(R, E);
-  D.RD = RD; D.nets = nets; D.WF = WF;
+  D.RD = RD; D.nets = nets; D.WF = WF; D.DG = DG;
   const n = R.config.n_paths.toLocaleString("en-US");
   const hasExt = !!E;
 
@@ -50,7 +53,11 @@ export function renderNote(el, R, nets, E, RD, A, WF) {
   (${R.config.n_boot.toLocaleString("en-US")} resamples). Each table or figure is one family of tests; p-values come from the bootstrap standard error, and a difference is called
   significant only after a Holm (1979) correction for the number of tests in that family. The headline metric is the <em>indifference price</em>: the premium a dealer
   with exponential utility (risk aversion 1) would need to sell the call, i.e. the entropic risk of the hedged P&amp;L. It counts the average loss,
-  transaction costs and tail risk together. Lower is better.</p>
+  transaction costs and tail risk together. Lower is better. In the tables, bold is the best value in its row or group and a star (*) marks a difference that is significant after the correction.</p>
+
+  <figure class="wide"><div class="scroll">${SCHEMA}</div>
+    <figcaption>How the neural hedger works. The network does not choose the position; it chooses how far the position may drift from the Black-Scholes delta before a trade is worth its cost.
+    Solid arrows: one trading day. Dashed: what one day passes to the next. Dotted: training.</figcaption></figure>
 
   ${FINDINGS(D, { f, saved, ciTxt, MODEL, bp })}
 
@@ -80,7 +87,7 @@ export function renderNote(el, R, nets, E, RD, A, WF) {
     <div class="decomp" id="f6"></div>
     <figcaption>The indifference price splits exactly into four parts: expected transaction cost + expected hedging loss + a variance term
     (aσ²/2, the whole risk premium if P&amp;L were Gaussian) + a tail term (the rest: skew, fat tails). Bars show how much each part of
-    the <em>network's</em> price is below Whalley-Wilmott's (right = saving). Seed means.</figcaption>
+    the <em>network's</em> price is below Whalley-Wilmott's (right = saving); each market has its own scale. Seed means.</figcaption>
   </figure>
 
   <h3 id="fig-grid">Where the network wins: cost × volatility</h3>
@@ -111,6 +118,8 @@ export function renderNote(el, R, nets, E, RD, A, WF) {
   ${seg("t3-model", [["gbm", "GBM"], ["merton", "Jumps"]], "Market model for the objectives table")}
   <div class="scroll"><table class="obj" id="t3"></table></div>
   <p class="hint" id="t3-note"></p>
+
+  <div id="quotes-sec"></div>
 
   <h3 id="fig-cross">Misspecification: train on one world, hedge in another</h3>
   <p>Each network is evaluated on paths from every model at 10 bp. Cells show the price saved against Whalley-Wilmott, which needs no training,
@@ -190,6 +199,7 @@ export function renderNote(el, R, nets, E, RD, A, WF) {
     <li>Mostly one contract (30 days, daily); the horizon study covers 60 days and twice-daily rebalancing for GBM and Heston only. Proportional costs only.</li>
     <li>The exact optimum exists only for GBM with a known vol; in the other markets there is no "best possible" to compare with, only better or worse.
     The variance swap is marked with the physical Heston dynamics (no variance risk premium), and its 5× cost rate is an assumption.</li>
+    <li>For a short call hedged with less than one share, the exact entropic risk is infinite under lognormal prices: the loss grows with the price and its exponential has no mean. Every finite number here comes from a finite sample or grid; at 20% vol over 30 days the region that matters lies far beyond any simulated path, but it is one more reason to read CVaR too.</li>
     <li>Entropic risk under jumps is dominated by a few extreme paths. Its CIs are wide and skewed, so read CVaR alongside it.</li>
     <li>WW is an asymptotic small-cost result for exponential utility under GBM. At 30 bp it is well outside the regime it was derived for, which is why a tuned width is also reported.</li>
     <li>The Heston parameters are published S&amp;P 500 estimates, but nothing here is fitted to option prices. ${D.RD ? "The real-data tests cover two markets, one vol quote (trailing realised vol, no implied vol) and overlapping windows of a single history each. The US results of the first test were known when the second was designed." : "The study is run on simulated data; the real-data test is optional and was not run for this build."}</li>
@@ -215,11 +225,15 @@ export function renderNote(el, R, nets, E, RD, A, WF) {
     <li>Bayer, C., Friz, P. and Gatheral, J. (2016). Pricing under rough volatility. <em>Quantitative Finance</em> 16(6), 887–904.</li>
     <li>Bennedsen, M., Lunde, A. and Pakkanen, M. S. (2017). Hybrid scheme for Brownian semistationary processes. <em>Finance and Stochastics</em> 21(4), 931–965. <a href="https://arxiv.org/abs/1507.03004">arXiv:1507.03004</a></li>
     <li>Buehler, H., Gonon, L., Teichmann, J. and Wood, B. (2019). Deep hedging. <em>Quantitative Finance</em> 19(8), 1271–1291. <a href="https://arxiv.org/abs/1802.03042">arXiv:1802.03042</a></li>
+    <li>Buehler, H., Murray, P., Pakkanen, M. S. and Wood, B. (2021). Deep hedging: learning to remove the drift under trading frictions with minimal equivalent near-martingale measures. <a href="https://arxiv.org/abs/2111.07844">arXiv:2111.07844</a></li>
     <li>Cao, J., Chen, J., Hull, J. and Poulos, Z. (2021). Deep hedging of derivatives using reinforcement learning. <em>J. Financial Data Science</em> 3(1), 10–27. <a href="https://arxiv.org/abs/2103.16409">arXiv:2103.16409</a></li>
     <li>Broadie, M., Glasserman, P. and Kou, S. (1997). A continuity correction for discrete barrier options. <em>Mathematical Finance</em> 7(4), 325–349.</li>
+    <li>Carbonneau, A. and Godin, F. (2021). Equal risk pricing of derivatives with deep hedging. <em>Quantitative Finance</em> 21(4), 593–608. <a href="https://arxiv.org/abs/2002.08492">arXiv:2002.08492</a></li>
+    <li>Chen, J., Cheng, I.-H., Hull, J., Li, L., Poulos, Z., Shi, J., Veneris, A. and Wang, Z. (2026). Risk-sensitive reinforcement learning for an options market maker: an empirical study with real S&amp;P 500 options. <a href="https://arxiv.org/abs/2611.10956">arXiv:2611.10956</a></li>
     <li>Clewlow, L. and Hodges, S. (1997). Optimal delta-hedging under transactions costs. <em>J. Economic Dynamics and Control</em> 21(8–9), 1353–1376.</li>
     <li>Davis, M. H. A., Panas, V. G. and Zariphopoulou, T. (1993). European option pricing with transaction costs. <em>SIAM J. Control and Optimization</em> 31(2), 470–493.</li>
     <li>Gatheral, J., Jaisson, T. and Rosenbaum, M. (2018). Volatility is rough. <em>Quantitative Finance</em> 18(6), 933–949. <a href="https://arxiv.org/abs/1410.3394">arXiv:1410.3394</a></li>
+    <li>Hansen, P. R., Lunde, A. and Nason, J. M. (2011). The model confidence set. <em>Econometrica</em> 79(2), 453–497.</li>
     <li>He, G., Sutter, T. and Gonon, L. (2025). Distributional adversarial attacks and training in deep hedging. NeurIPS 2025. <a href="https://arxiv.org/abs/2508.14757">arXiv:2508.14757</a></li>
     <li>Heston, S. L. (1993). A closed-form solution for options with stochastic volatility. <em>Review of Financial Studies</em> 6(2), 327–343.</li>
     <li>Hodges, S. D. and Neuberger, A. (1989). Optimal replication of contingent claims under transaction costs. <em>Review of Futures Markets</em> 8, 222–239.</li>
@@ -241,6 +255,7 @@ export function renderNote(el, R, nets, E, RD, A, WF) {
     <li>Schmidt, M. and Lipson, H. (2009). Distilling free-form natural laws from experimental data. <em>Science</em> 324(5923), 81–85.</li>
     <li>Whalley, A. E. and Wilmott, P. (1997). An asymptotic analysis of an optimal hedging model for option pricing with transaction costs. <em>Mathematical Finance</em> 7(3), 307–324.</li>
     <li>Zakamouline, V. (2006). European option pricing and hedging with both fixed and proportional transaction costs. <em>J. Economic Dynamics and Control</em> 30(1), 1–25.</li>
+    <li>Zernikov, K. (2026). What does deep hedging actually learn? Delta corrections, regime fragility, and symbolic distillation. <a href="https://arxiv.org/abs/2605.21696">arXiv:2605.21696</a></li>
   </ol>
 
   <h2 id="reproduce">Reproduce</h2>
@@ -280,6 +295,8 @@ scripts/reproduce.sh          # trains every network, runs both studies, exports
   }));
   window.addEventListener("redraw-note", draw);
   draw(); tables();
+  if (Q) renderQuotes(el.querySelector("#quotes-sec"), Q);
+  let figs = 0; el.querySelectorAll("figure > figcaption").forEach((c) => c.insertAdjacentHTML("afterbegin", `<b class="fig-n">Figure ${++figs}.</b>`));
   // mark tables that have more to the right, so the edge shows a shadow
   const edge = (b) => b.classList.toggle("more", b.scrollWidth - b.clientWidth - b.scrollLeft > 4);
   el.querySelectorAll(".scroll td.num").forEach((c) => { if (c.textContent.includes("[")) c.classList.add("ci"); });  // interval may wrap under its value
@@ -307,6 +324,10 @@ const NAME = {
   rv_gbm: "Network +RV (GBM)", rv_heston: "Network +RV (Heston)", rv_mixture: "Network +RV (mixture)",
 };
 const DASH = { leland: [5, 3], ww_tuned: [5, 3], dh: [2, 3], distilled: [2, 2], ww_rv_tuned: [5, 3], robust: [5, 3], kmk: [6, 2, 2, 2] };
+// one marker per method, the same in every figure; open = tuned or distilled variants
+const MARK = { delta: "square", leland: "square", ww: "triangle", ww_tuned: "triangle", dh: "diamond", nn: "circle", nn_mix: "circle", distilled: "down", kmk: "cross", ww_rv_tuned: "triangle", robust: "diamond", rv: "square" };
+const OPEN = new Set(["leland", "ww_tuned", "nn_mix", "distilled", "ww_rv_tuned", "robust"]);
+const look = (k, C) => ({ color: C[k], marker: MARK[k] || "circle", open: OPEN.has(k) });
 const PRICE_KEYS = ["delta", "leland", "ww", "ww_tuned", "dh", "nn"];
 const SPREAD_KEYS = ["delta", "ww", "ww_tuned", "nn"];
 const tipFmt = (v) => v.toFixed(3);
@@ -316,24 +337,24 @@ function drawPriceVsCost(canvas, leg, rows, keys, C) {
   const off = Object.fromEntries(keys.map((k, i) => [k, (i - (keys.length - 1) / 2) * 0.35]));
   drawChart(canvas, {
     series: keys.map((k) => ({ x: x.map((v) => v + off[k]), y: rows.map((r) => r.hedgers[k].price), color: C[k], width: 1.5, dash: DASH[k] || [] })),
-    errors: keys.map((k) => ({ x: x.map((v) => v + off[k]), y: rows.map((r) => r.hedgers[k].price), lo: rows.map((r) => r.hedgers[k].price_ci[0]), hi: rows.map((r) => r.hedgers[k].price_ci[1]), color: C[k], name: NAME[k] })),
+    errors: keys.map((k) => ({ x: x.map((v) => v + off[k]), y: rows.map((r) => r.hedgers[k].price), lo: rows.map((r) => r.hedgers[k].price_ci[0]), hi: rows.map((r) => r.hedgers[k].price_ci[1]), ...look(k, C), name: NAME[k] })),
     xLabel: "transaction cost (bp)", yLabel: "indifference price", xTicks: x, xPad: 0.05, yFmt: (v) => v.toFixed(1),
     hoverX: x, tipTitle: (v) => `${v} bp`, tipFmt,
   });
-  legend(leg, keys.map((k) => ({ label: NAME[k], color: C[k], dash: !!DASH[k] })));
+  legend(leg, keys.map((k) => ({ label: NAME[k], dash: DASH[k], ...look(k, C) })));
 }
 
 function drawFrontier(canvas, leg, F, C) {
   const ww = F.points.filter((p) => p.name === "ww");
   const pt = (p, extra) => ({
     x: p.cost_paid, y: p.he_std, color: C[p.name === "nn_seed" ? "nn" : p.name] || C.ww,
-    name: p.name === "ww" ? (p.k === 0 ? "BS delta (WW × 0)" : `WW × ${p.k}`) : p.name === "nn_seed" ? "Neural band, one seed" : NAME[p.name],
+    marker: MARK[p.name === "nn_seed" ? "nn" : p.name], name: p.name === "ww" ? (p.k === 0 ? "BS delta (WW × 0)" : `WW × ${p.k}`) : p.name === "nn_seed" ? "Neural band, one seed" : NAME[p.name],
     tip: [["cost paid", p.cost_paid.toFixed(3)], ["hedging-error sd", p.he_std.toFixed(3)], ["price", p.price.toFixed(3)]], ...extra,
   });
-  const special = { nn: { r: 6, text: "Neural band" }, dh: { r: 5, hollow: true }, distilled: { r: 5, hollow: true },
+  const special = { nn: { r: 6, text: "Neural band", textPos: "below" }, dh: { r: 5, hollow: true }, distilled: { r: 5, hollow: true },
     leland: { r: 4.5 }, ww_tuned: { r: 5, hollow: true }, nn_mix: { r: 4.5, hollow: true }, nn_seed: { r: 3, hollow: true } };
   const points = [
-    ...ww.map((p) => pt(p, { r: p.k === 1 ? 5 : 3.5, text: p.k === 0 ? "daily delta" : p.k === 1 ? "WW" : "" })),
+    ...ww.map((p) => pt(p, { r: p.k === 1 ? 5 : 3.5, textPos: p.k === 0 ? "below" : undefined, text: p.k === 0 ? "daily delta" : p.k === 1 ? "WW" : "" })),
     ...F.points.filter((p) => p.name !== "ww").map((p) => pt(p, special[p.name] || {})),
   ];
   // frame the interesting region: very wide WW bands shoot up in risk and would flatten everything else
@@ -346,8 +367,8 @@ function drawFrontier(canvas, leg, F, C) {
     xFmt: (v) => v.toFixed(2), yFmt: (v) => v.toFixed(2), height: 340,
   });
   legend(leg, [
-    { label: "Whalley-Wilmott, width scaled × 0 … 4.5", color: C.ww }, { label: "Neural band (seed mean; small: each seed)", color: C.nn },
-    { label: "Deep hedger", color: C.dh, dash: true }, { label: "Two-line rule", color: C.distilled, dash: true }, { label: "Leland", color: C.leland },
+    { label: "Whalley-Wilmott, width scaled × 0 … 4.5", color: C.ww, marker: "triangle" }, { label: "Neural band (seed mean; small: each seed)", color: C.nn, marker: "circle", line: false },
+    { label: "Deep hedger", color: C.dh, marker: "diamond", open: true, line: false }, { label: "Two-line rule", color: C.distilled, marker: "down", open: true, line: false }, { label: "Leland", color: C.leland, marker: "square", line: false },
   ]);
 }
 
@@ -359,13 +380,12 @@ function drawDecomp(host, D, cost, C) {
     const s = parts.map(([k]) => h.ww.decomp[k] - h.nn.decomp[k]);
     return { m, s, total: h.ww.price - h.nn.price, ww_price: h.ww.price, ww: h.ww.decomp, nn: h.nn.decomp };
   });
-  const max = Math.max(...rows.flatMap((r) => r.s.map(Math.abs))) || 1;
-  const bar = (v) => {
+  const bar = (v, max) => {
     const w = (50 * Math.abs(v)) / max;
     return `<span class="dc-bar ${v >= 0 ? "pos" : "neg"}" style="${v >= 0 ? `left:50%` : `left:${50 - w}%`};width:${w}%"></span>`;
   };
   const cellHtml = (r, k, lbl, i) => `<div class="dc-cell" title="${MODEL[r.m]} · ${lbl}: WW ${r.ww[k].toFixed(3)}, network ${r.nn[k].toFixed(3)}, saving ${f(r.s[i], 3)}">
-      <span class="dc-track"><span class="dc-zero"></span>${bar(r.s[i])}</span><span class="dc-val">${f(r.s[i], 3)}</span></div>`;
+      <span class="dc-track"><span class="dc-zero"></span>${bar(r.s[i], Math.max(...r.s.map(Math.abs)) || 1)}</span><span class="dc-val">${f(r.s[i], 3)}</span></div>`;
   host.innerHTML = `<div class="dc-head"></div>${rows.map((r) => `<div class="dc-head">${MODEL[r.m]}</div>`).join("")}` +
     parts.map(([k, lbl], i) => `<div class="dc-lbl">${lbl}</div>${rows.map((r) => cellHtml(r, k, lbl, i)).join("")}`).join("") +
     `<div class="dc-lbl dc-total">Total saving</div>${rows.map((r) => `<div class="dc-cell dc-total"><span class="dc-val">${f(r.total, 3)}</span>
@@ -395,7 +415,7 @@ function drawWrongVol(canvas, leg, D, C) {
   drawChart(canvas, {
     errors: ["gbm", "heston"].map((mm) => {
       const s = vols.map((v) => saved(D.wv(mm, v).tests.nn_vs_ww));
-      return { x: pv.map((p) => p + sh[mm]), y: s.map((q) => q.v), lo: s.map((q) => q.lo), hi: s.map((q) => q.hi), color: C[mm], name: `${MODEL[mm]}: saved vs WW` };
+      return { x: pv.map((p) => p + sh[mm]), y: s.map((q) => q.v), lo: s.map((q) => q.lo), hi: s.map((q) => q.hi), color: C[mm], marker: mm === "gbm" ? "circle" : "square", name: `${MODEL[mm]}: saved vs WW` };
     }),
     series: ["gbm", "heston"].flatMap((mm) => [
       { x: pv.map((p) => p + sh[mm]), y: vols.map((v) => saved(D.wv(mm, v).tests.nn_vs_ww).v), color: C[mm], width: 1.5 },
@@ -404,7 +424,7 @@ function drawWrongVol(canvas, leg, D, C) {
     xLabel: "true vol (%), hedgers assume 20%", yLabel: "price difference", xTicks: pv, xPad: 0.04, zeroLine: true, yFmt: (v) => v.toFixed(1),
     vlines: [{ x: 20, color: C.muted }], hoverX: pv, tipTitle: (v) => `true vol ${v}%`, tipFmt,
   });
-  legend(leg, [{ label: "GBM: saved vs WW", color: C.gbm }, { label: "Heston: saved vs WW", color: C.heston }, { label: "dashed: cost of not knowing vol", color: C.muted, dash: true }]);
+  legend(leg, [{ label: "GBM: saved vs WW", color: C.gbm, marker: "circle" }, { label: "Heston: saved vs WW", color: C.heston, marker: "square" }, { label: "dashed: cost of not knowing vol", color: C.muted, dash: true }]);
 }
 
 const INFO_KEYS = ["ww_tuned", "ww_rv_tuned", "nn", "robust", "rv"];
@@ -412,11 +432,11 @@ function drawInfo(canvas, leg, D, m, C) {
   const vols = D.R.config.true_vols, pv = vols.map((v) => Math.round(v * 100));
   const rows = vols.map((v) => D.info.wv(m, v));
   drawChart(canvas, {
-    series: INFO_KEYS.map((k) => ({ x: pv, y: rows.map((r) => r.hedgers[k].price - r.hedgers.informed.price), color: C[k], width: k === "rv" || k === "nn" ? 2.2 : 1.6, dash: DASH[k] || [], name: NAME[k], dots: true })),
+    series: INFO_KEYS.map((k) => ({ x: pv, y: rows.map((r) => r.hedgers[k].price - r.hedgers.informed.price), color: C[k], width: k === "rv" || k === "nn" ? 2.2 : 1.6, dash: DASH[k] || [], name: NAME[k], dots: true, ...look(k, C) })),
     xLabel: "true vol (%), quote stuck at 20%", yLabel: "price − informed network", xTicks: pv, xPad: 0.04, zeroLine: true, yFmt: (v) => v.toFixed(2),
     vlines: [{ x: 20, color: C.muted }], tipTitle: (v) => `true vol ${v}%`, tipFmt,
   });
-  legend(leg, INFO_KEYS.map((k) => ({ label: NAME[k], color: C[k], dash: !!DASH[k] })));
+  legend(leg, INFO_KEYS.map((k) => ({ label: NAME[k], dash: DASH[k], ...look(k, C) })));
 }
 
 // ---------- tables ----------
@@ -558,7 +578,7 @@ function renderWalk(host, W) {
   ${W.costs.filter((c) => row("brl", "all", c).tests.hist_vs_classical.d[1] > 0).map((c) => `At ${bp(c)} bp on dollar/real the network does worse, by ${pp(row("brl", "all", c).tests.hist_vs_classical.d[0])}% of the premium; the interval excludes zero, though not after the correction for multiple tests.`).join(" ")}</p>
   <div class="scroll"><table id="t7"></table></div>
   <p class="hint">Price: what the dealer must charge, in % of the Black-Scholes premium at the quoted vol; CVaR 95: average loss in the worst 5% of windows, same unit. Lower is better.
-  Intervals: moving-block bootstrap (blocks of ${W.block} windows), not adjusted for multiple tests; in the last two columns, colour marks differences that stay significant after the Holm correction. The simulated control was added afterwards, to check the method; it uses the network trained on simulations only, on the kind of market it was trained for. The US history had been seen in the first test below; dollar/real had not.
+  Intervals: moving-block bootstrap (blocks of ${W.block} windows), not adjusted for multiple tests; in the last two columns, a star marks differences that stay significant after the Holm correction. The simulated control was added afterwards, to check the method; it uses the network trained on simulations only, on the kind of market it was trained for. The US history had been seen in the first test below; dollar/real had not.
   Data: Kenneth R. French Data Library, © Eugene F. Fama and Kenneth R. French (aggregates only); Federal Reserve Board, H.10 release.</p>
   <p class="chart-title">In a crisis</p><p class="hint">Average loss over the 30 windows open on each date, in % of the premium, before the premium is received.</p>
   <div class="scroll"><table id="t8"></table></div>`;
@@ -575,8 +595,9 @@ function renderWalk(host, W) {
 const SAMPLE = { in_range: "Quote within 15–35% (primary)", all: "All windows, quote clipped", "1926-1949": "Primary, 1926–1949", "1950-1999": "Primary, 1950–1999", "2000 on": "Primary, 2000 on" };
 function renderReal(host, D) {
   const RD = D.RD;
-  host.innerHTML = `<div id="real-wf"></div><div id="real-main"></div><div id="own-data"></div>`;
+  host.innerHTML = `<div id="real-wf"></div><div id="real-why"></div><div id="real-main"></div><div id="own-data"></div>`;
   if (D.WF) renderWalk(host.querySelector("#real-wf"), D.WF);
+  if (D.DG) renderDiag(host.querySelector("#real-why"), D.DG);
   const main = host.querySelector("#real-main");
   renderOwnData(host.querySelector("#own-data"), D.nets, D.WF);
   if (!RD) {

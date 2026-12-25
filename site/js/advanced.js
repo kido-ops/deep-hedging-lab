@@ -5,7 +5,7 @@ import { attachCSV } from "./csv.js";
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const f = (x, d = 3) => (x == null || !Number.isFinite(x) ? "–" : (x >= 0 ? "" : "−") + Math.abs(x).toFixed(d));
 const bp = (c) => `${Math.round(c * 1e4)} bp`;
-const pct = (x) => (x == null || !Number.isFinite(x) ? "–" : `${Math.round(100 * x)}%`);
+const pct = (x) => (x == null || !Number.isFinite(x) ? "–" : `${Math.round(100 * x)}%`.replace("-", "−"));
 const saved = (t) => ({ v: -t.d[0], lo: -t.d[2], hi: -t.d[1], good: t.sig === -1, bad: t.sig === 1 });
 const cls = (s) => (s.good ? "good" : s.bad ? "bad" : "");
 const ci = (s) => `${f(s.v)} [${f(s.lo)}, ${f(s.hi)}]`;
@@ -171,7 +171,7 @@ export function renderAdvanced(host, A) {
       bands: [{ x: S, lo: rel("opt_lo"), hi: rel("opt_hi"), color: C.opt + "26", name: "Optimal band" }],
       series, xLabel: "stock price", yLabel: "shares minus delta", yFmt: (v) => v.toFixed(2), tipFmt: (v) => v.toFixed(3), tipTitle: (v) => `S = ${v.toFixed(1)}`, zeroLine: true,
     });
-    legend($("#ab-leg"), [{ label: "Exact optimum", color: C.opt }, { label: "Neural band (seed 0)", color: C.nn }, { label: "Whalley-Wilmott", color: C.ww, dash: true }]);
+    legend($("#ab-leg"), [{ label: "Exact optimum", color: C.opt, area: true }, { label: "Neural band (seed 0)", color: C.nn }, { label: "Whalley-Wilmott", color: C.ww, dash: true }]);
   };
   $("#ab-day").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -239,7 +239,7 @@ export function renderAdvanced(host, A) {
       xTicks: rows.map((r) => r.i), xFmt: (v) => { const r = rows[Math.round(v)]; return r ? `${MODEL[r.trained].split(" ")[0]}→${MODEL[r.model].split(" ")[0]}` : ""; },
       xDomain: [-0.6, rows.length - 0.4], yLabel: "price minus WW's", yFmt: (v) => v.toFixed(2), hover: "nearest",
     });
-    legend($("#as-leg"), [{ label: "One trained network (filled: significantly cheaper than WW)", color: C.nn }, { label: "Whalley-Wilmott", color: C.ww }]);
+    legend($("#as-leg"), [{ label: "One trained network (filled: significantly cheaper than WW)", color: C.nn, marker: "circle", line: false }, { label: "Whalley-Wilmott", color: C.ww }]);
   };
   drawSeeds();
   // 8. ensemble
@@ -306,7 +306,7 @@ export function renderAdvanced(host, A) {
         const series = H.bands.levels.flatMap((l, i) => [{ x: S, y: l.lo, color: cols[i], width: 1 }, { x: S, y: l.hi, color: cols[i], width: 1 }]);
         if (H.bands.nn_lo) series.push({ x: S, y: H.bands.nn_lo, color: css("--nn"), width: 2, dash: [5, 3], name: "Network lower" }, { x: S, y: H.bands.nn_hi, color: css("--nn"), width: 2, dash: [5, 3], name: "Network upper" });
         drawChart($("#ab-hopt"), { bands, series, xLabel: "stock price", yLabel: "shares held", yFmt: (v) => v.toFixed(1), tipFmt: (v) => v.toFixed(3), tipTitle: (v) => `S = ${v.toFixed(1)}` });
-        legend($("#ab-hopt-leg"), [...H.bands.levels.map((l, i) => ({ label: `Optimum, today's vol ${Math.round(100 * l.sv)}%`, color: cols[i] })),
+        legend($("#ab-hopt-leg"), [...H.bands.levels.map((l, i) => ({ label: `Optimum, today's vol ${Math.round(100 * l.sv)}%`, color: cols[i], area: true })),
           ...(H.bands.nn_lo ? [{ label: "Network (blind to v)", color: css("--nn"), dash: true }] : [])]);
       };
       drawH();
@@ -344,17 +344,18 @@ export function renderAdvanced(host, A) {
       ["base", "rv", "gru"], [{ h: "GRU saved vs band", cell: (r) => testCell(r, "gru_vs_base") }, { h: "GRU saved vs band + RV", cell: (r) => testCell(r, "gru_vs_rv") }]);
     const drawBudget = () => {
       const col = { base: css("--nn"), rv: css("--rv"), gru: css("--ink") };
+      const mk = { base: "circle", rv: "square", gru: "cross" };
       const off = { base: -0.06, rv: 0, gru: 0.06 };
       const errors = ["base", "rv", "gru"].map((v) => {
         const rs = B.rows.filter((r) => r.hedgers[v]);
         return { x: rs.map((r) => Math.log2(r.steps) + off[v]), y: rs.map((r) => r.hedgers[v].price), lo: rs.map((r) => r.hedgers[v].price_ci[0]),
-          hi: rs.map((r) => r.hedgers[v].price_ci[1]), color: col[v], name: N[v] };
+          hi: rs.map((r) => r.hedgers[v].price_ci[1]), color: col[v], marker: mk[v], name: N[v] };
       });
       const series = errors.map((e) => ({ x: e.x, y: e.y, color: e.color, width: 2 }));
       drawChart($("#ab-budget"), { series, errors, xTicks: B.rows.map((r) => Math.log2(r.steps)), xFmt: (v) => Math.round(2 ** v).toLocaleString("en"),
         xLabel: "training steps (log scale)", yLabel: "price at 10 bp", yFmt: (v) => v.toFixed(2), tipFmt: (v) => v.toFixed(3),
         hoverX: B.rows.map((r) => Math.log2(r.steps)), tipTitle: (v) => `${Math.round(2 ** v).toLocaleString("en")} steps`, xPad: 0.04 });
-      legend($("#ab-budget-leg"), ["base", "rv", "gru"].map((v) => ({ label: N[v], color: col[v] })));
+      legend($("#ab-budget-leg"), ["base", "rv", "gru"].map((v) => ({ label: N[v], color: col[v], marker: mk[v] })));
     };
     drawBudget();
     window.addEventListener("redraw-note", drawBudget);

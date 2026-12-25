@@ -1,5 +1,6 @@
 // "What the network learned": the band as a function of moneyness and time to
 // expiry, evaluated live from the exported weights, next to Whalley-Wilmott.
+import { paperFrame, chartFont } from "./charts.js";
 import { nnBand, wwWidth, bsDelta, N_STEPS, DT, STRIKE } from "./engine.js";
 
 const $ = (id) => document.getElementById(id);
@@ -47,7 +48,7 @@ function paint(canvas, grid, color) {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = Math.round(Math.min(220, Math.max(150, w * 0.62)));
   canvas.style.height = h + "px"; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
   const ctx = canvas.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
-  const m = { l: 40, r: 4, t: 8, b: 30 }, cw = (w - m.l - m.r) / N_STEPS, ch = (h - m.t - m.b) / NY;
+  const m = { l: 42, r: 6, t: 6, b: 40 }, cw = (w - m.l - m.r) / N_STEPS, ch = (h - m.t - m.b) / NY;
   for (let j = 0; j < NY; j++) for (let i = 0; i < N_STEPS; i++) {
     ctx.fillStyle = `rgb(${color(grid[j][i]).join(",")})`;
     ctx.fillRect(m.l + i * cw, m.t + j * ch, Math.ceil(cw), Math.ceil(ch));
@@ -55,11 +56,12 @@ function paint(canvas, grid, color) {
   // strike line and axes
   const yK = m.t + ((1.1 - 1) / 0.2) * (h - m.t - m.b);
   ctx.strokeStyle = css("--ink"); ctx.globalAlpha = 0.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(m.l, yK); ctx.lineTo(w - m.r, yK); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-  ctx.fillStyle = css("--muted"); ctx.font = `11px ${css("--font-ui")}`; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.fillStyle = css("--ink"); ctx.font = `13px ${chartFont()}`; ctx.textAlign = "right"; ctx.textBaseline = "middle";
   [1.1, 1.05, 1, 0.95, 0.9].forEach((v) => ctx.fillText(v.toFixed(2), m.l - 5, m.t + ((1.1 - v) / 0.2) * (h - m.t - m.b)));
   ctx.textAlign = "center"; ctx.textBaseline = "top";
   [30, 20, 10, 1].forEach((d) => ctx.fillText(String(d), m.l + (N_STEPS - d + 0.5) * cw, h - m.b + 5));
-  ctx.fillText("days to expiry", (m.l + w - m.r) / 2, h - 13);
+  ctx.fillText("days to expiry", (m.l + w - m.r) / 2, h - 17);
+  paperFrame(ctx, { m, w, h, X: (d) => m.l + (N_STEPS - d + 0.5) * cw, Y: (v) => m.t + ((1.1 - v) / 0.2) * (h - m.t - m.b), xt: [30, 20, 10], yt: [1.05, 1, 0.95], minor: false });
   canvas._geom = { m, cw, ch, w, h };
 }
 

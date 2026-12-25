@@ -28,7 +28,7 @@
       </div>
       <div class="meta">
         <span>Built on <a href="https://github.com/pfnet-research/pfhedge">pfhedge</a> (MIT)</span>
-        <span>All data simulated</span>
+        <span>Simulated and real markets</span>
         <span>Networks run in your browser</span>
       </div>
     </div>
@@ -120,10 +120,18 @@
           <div class="scroll"><table id="metrics"></table></div>
         </div>
         <div class="panel">
-          <p class="chart-title">P&amp;L distribution</p>
-          <p class="chart-sub">Terminal P&amp;L of the hedged short call, before the premium is received.</p>
-          <canvas id="hist" role="img" aria-label="P&L histogram of the hedgers"></canvas>
+          <div class="fig2">
+            <div><p class="chart-title">(a) Distribution of the P&amp;L</p><canvas id="hist" role="img" aria-label="Density of the P&L of each hedger"></canvas></div>
+            <div><p class="chart-title">(b) How bad the bad paths are</p><canvas id="tail" role="img" aria-label="Loss exceeded by a given share of paths, for each hedger"></canvas></div>
+          </div>
           <div class="legend" id="hist-legend"></div>
+          <p class="chart-sub fig-cap">Terminal P&amp;L of the hedged short option, before the premium is received. (a) Smoothed density. (b) The loss that only the worst 10%, 1%, … of paths exceed: lower is better.</p>
+        </div>
+        <div class="panel">
+          <div class="seg" id="map-kind" role="group" aria-label="What the density maps show"><button data-v="pl" aria-pressed="true">P&amp;L by final price</button><button data-v="unit" aria-pressed="false">Shares held by day</button></div>
+          <div class="fig3"><canvas id="map-delta" role="img" aria-label="Density map for BS delta"></canvas><canvas id="map-ww" role="img" aria-label="Density map for Whalley-Wilmott"></canvas><canvas id="map-nn" role="img" aria-label="Density map for the neural band"></canvas></div>
+          <div class="hm-scale" id="map-scale"></div>
+          <p class="chart-sub fig-cap" id="map-note"></p>
         </div>
         <div class="charts2">
           <div class="panel">

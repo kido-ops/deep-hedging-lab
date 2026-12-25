@@ -1,4 +1,5 @@
-import { drawChart, legend } from "./charts.js";
+import { drawChart, legend, niceTicks } from "./charts.js";
+import { drawDensity, densityScale } from "./density.js";
 import { renderNote } from "./note.js";
 import { startHero } from "./hero.js";
 import { startPlay } from "./play.js";
@@ -112,13 +113,19 @@ function render(d) {
     }).join("") +
     `<tr><td style="color:var(--muted)">Black-Scholes price</td><td class="num" style="color:var(--muted)">${fmt(d.bs, 3)}</td><td colspan="4" style="text-align:left;color:var(--muted);font-size:12px">at the vol the hedgers use, ignoring costs</td></tr></tbody>`;
 
-  const mids = d.edges.slice(0, -1).map((e, i) => (e + d.edges[i + 1]) / 2);
+  const lines = (y) => keys.map((k) => ({ x: d.kx, y: y(k), color: colors[k], width: k === "leland" ? 1.6 : 2.2, dash: DASHED[k] || [], name: NAMES[k] }));
   drawChart($("hist"), {
-    series: keys.map((k) => ({ x: mids, y: d.hist[k], color: colors[k], width: k === "leland" ? 1.4 : 2, dash: DASHED[k] || [], name: NAMES[k] })),
-    xLabel: "P&L at maturity", yLabel: "density", tipTitle: (x) => `P&L ≈ ${x.toFixed(2)}`, yFmt: (v) => v.toFixed(2), xFmt: (v) => v.toFixed(1),
-    yDomain: [0, Math.max(...keys.flatMap((k) => d.hist[k])) * 1.08],
+    series: lines((k) => d.kde[k]), xLabel: "P&L at maturity", yLabel: "density", height: 270, tipTitle: (x) => `P&L ≈ ${x.toFixed(2)}`, yFmt: (v) => v.toFixed(1), xFmt: minus,
+    yDomain: [0, Math.max(...keys.flatMap((k) => d.kde[k])) * 1.08],
   });
-  legend($("hist-legend"), keys.map((k) => ({ label: NAMES[k], color: colors[k], dash: !!DASHED[k] })));
+  const lp = d.tail.p.map(Math.log10), dec = [-1, -2, -3].filter((v) => v >= Math.min(...lp) - 0.05);
+  drawChart($("tail"), {
+    series: keys.map((k) => ({ x: lp.map((v) => -v), y: d.tail[k], color: colors[k], width: k === "leland" ? 1.6 : 2.2, dash: DASHED[k] || [], name: NAMES[k] })),
+    xLabel: "share of paths that do worse", yLabel: "loss", height: 270, xTicks: dec.map((v) => -v), minor: false, xFmt: (v) => `${10 ** (2 - v)}%`, yFmt: (v) => (Number.isInteger(v) ? v : v.toFixed(1)),
+    tipTitle: (v) => { const q = 100 * 10 ** -v; return `worst ${q.toFixed(q < 1 ? 2 : 1)}% of paths lose more than`; }, tipFmt: (v) => v.toFixed(2),
+  });
+  legend($("hist-legend"), keys.map((k) => ({ label: NAMES[k], color: colors[k], dash: DASHED[k] })));
+  drawMaps();
 
   const days = d.path.map((_, i) => i);
   drawChart($("spot"), {
@@ -137,8 +144,28 @@ function render(d) {
     yDomain: [Math.min(0, ...d.bands.nnLo, ...d.bands.wwLo, ...keys.flatMap((k) => d.res[k].unit)) - 0.02,
       Math.max(state.product === "spread" ? 0.6 : 1, ...d.bands.nnHi, ...d.bands.wwHi, ...keys.flatMap((k) => d.res[k].unit)) + 0.02],
   });
-  legend($("pos-legend"), keys.map((k) => ({ label: NAMES[k], color: colors[k], dash: !!DASHED[k] })));
+  legend($("pos-legend"), keys.map((k) => ({ label: NAMES[k], color: colors[k], dash: DASHED[k] })));
 }
+
+const minus = (v) => String(+v.toFixed(2)).replace("-", "−");
+const MAPS = {
+  pl: { x: (M) => M.x, y: (M) => M.y, xLabel: "final stock price", yLabel: "P&L", unit: "paths per cell",
+    note: "P&L against the final stock price. A perfect hedge would be a flat, thin line: whatever the stock does, the same result. Red: average P&L at that price." },
+  unit: { x: () => [0, 30], y: (M) => M.u, xLabel: "trading day", yLabel: "shares held", unit: "paths per cell",
+    note: "Shares held on every day of every path. A dark streak is a position many paths keep: Whalley-Wilmott, with the widest band, holds its opening position longest. Near expiry every hedger ends close to 0 or 1 share." },
+};
+function drawMaps() {
+  if (!last) return;
+  const M = last.maps, kind = $("map-kind").querySelector("[aria-pressed=true]").dataset.v, S = MAPS[kind], x = S.x(M), y = S.y(M), nx = kind === "pl" ? M.nx : 30;
+  const max = Math.max(...["delta", "ww", "nn"].map((k) => M[kind][k].reduce((a, b) => Math.max(a, b), 0)));
+  ["delta", "ww", "nn"].forEach((k, i) => drawDensity($(`map-${k}`), { grid: M[kind][k], nx, ny: M.ny, x, y, max, title: `(${"abc"[i]}) ${NAMES[k]}`, xLabel: S.xLabel, yLabel: i === 0 || innerWidth <= 760 ? S.yLabel : "",
+    xt: niceTicks(...x, 4), yt: niceTicks(...y, 5), line: kind === "pl" ? { x: M.mean[k].map((_, j) => x[0] + ((x[1] - x[0]) * (j + 0.5)) / nx), y: M.mean[k] } : null }));
+  densityScale($("map-scale"), max, S.unit); $("map-note").textContent = S.note;
+}
+$("map-kind").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  $("map-kind").querySelectorAll("button").forEach((q) => q.setAttribute("aria-pressed", q === b)); drawMaps();
+});
 
 let resizeT = null;
 new ResizeObserver(() => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (last) render(last); window.dispatchEvent(new Event("redraw-note")); }, 120); }).observe(document.body);
@@ -151,8 +178,8 @@ startPlay().catch((e) => { $("play-day").textContent = "game unavailable: " + e.
 startHero().catch((e) => { $("hero-title").textContent = "animation unavailable: " + e.message; });
 
 const optional = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), optional("data/extensions.json"), optional("data/realdata.json"), optional("data/advanced.json"), optional("data/walkforward.json")])
-  .then(([res, nets, ext, real, adv, wf]) => { heroStats(res, ext); renderNote($("note-body"), res, nets, ext, real && real.rows ? real : null, adv, wf); })
+Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), optional("data/extensions.json"), optional("data/realdata.json"), optional("data/advanced.json"), optional("data/walkforward.json"), optional("data/diagnostics.json"), optional("data/quotes.json")])
+  .then(([res, nets, ext, real, adv, wf, dg, q]) => { heroStats(res, ext); renderNote($("note-body"), res, nets, ext, real && real.rows ? real : null, adv, wf, dg, q); })
   .catch((e) => { $("note-body").innerHTML = `<p class="status">Could not load results: ${e.message}</p>`; });
 
 // Three headline numbers, computed from the study files rather than typed in.

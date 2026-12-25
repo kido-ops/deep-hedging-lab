@@ -23,6 +23,10 @@ Descriptive, no significance claimed:
   mcs     - model confidence set (Hansen, Lunde and Nason 2011) at 90%: the hedgers that cannot be told apart from
             the best one. Loss: exp(-normalised P&L), whose mean orders hedgers as the entropic price does.
   traces  - three dollar/real episodes, day by day (public-domain data, so the path itself can be shown).
+
+Added after the results above were seen (post hoc, so a lead and not evidence): ``gap`` showed the network holding more than one
+share per option sold when the price is far above the strike, which no hedge of a call needs. ``capped`` replays the same networks
+with the position limited to between 0 and 1 share, and ``over`` counts how often the limit binds.
 """
 from __future__ import annotations
 
@@ -63,6 +67,19 @@ class Tilted(Hedger):
         d = self.h * product_delta(CALL, log_moneyness, tau, vol)
         w = self.w * ww_width(product_gamma(CALL, log_moneyness, tau, vol), STRIKE * log_moneyness.exp(), cost, a=1.0)
         return clamp(prev, d - w, d + w)
+
+
+class Capped(Hedger):
+    """Any hedger, never holding less than 0 or more than 1 share per call sold."""
+
+    name = "capped"
+
+    def __init__(self, inner: Hedger) -> None:
+        super().__init__()
+        self.inner = inner
+
+    def step(self, log_moneyness, tau, vol, cost, prev, rv=None):
+        return self.inner.step(log_moneyness, tau, vol, cost, prev, rv=rv).clamp(0.0, 1.0)
 
 
 def choose_tilt(spot, quote, cost) -> tuple[float, float]:
@@ -125,12 +142,14 @@ def evaluate(n_boot: int) -> dict:
         folds = [fold_of(d) for d in st]
         seeds = {k: [f"{k}_s{s}" for s in SEEDS] for k in ("wide", "hist", "flat")}
         names = {g: seeds.get(g, [g]) for g in GROUPS}
-        pl = {k: torch.zeros(len(st)) for ks in names.values() for k in ks}
+        caps = {f"{g}_cap": [f"{g}_cap_s{s}" for s in SEEDS] for g in ("wide", "hist")}
+        pl = {k: torch.zeros(len(st)) for ks in (*names.values(), *caps.values()) for k in ks}
         unit = {k: torch.zeros(len(st), N_STEPS + 1) for k in pl}
         for f in sorted(set(folds)):
             m = torch.tensor([x == f for x in folds])
             hs = {"delta": BSDelta(), "classical": classical(*choice[f], qu[m]), "tilt": Tilted(*tilt[f], qu[m])}
             hs |= {f"{k}_s{s}": load(k, s, None if k == "wide" else f) for k in seeds for s in SEEDS}
+            hs |= {f"{k}_cap_s{s}": Capped(hs[f"{k}_s{s}"]) for k in ("wide", "hist") for s in SEEDS}
             for k, h in hs.items():
                 pl[k][m] = score_pl(h, sp[m], qu[m], c)[0]
                 unit[k][m] = rollout(h, sp[m], qu[m], c)
@@ -139,6 +158,10 @@ def evaluate(n_boot: int) -> dict:
         for a, b in (("hist", "classical"), ("hist", "tilt"), ("tilt", "classical"), ("flat", "hist"), ("flat", "classical")):
             listed = (a, b) == ("hist", "tilt") or (mk == "us" and (a, b) == ("flat", "hist"))
             M["tests"][f"{a}_vs_{b}"] = test(boot, names[a], names[b], family=family if listed else None)
+        held = torch.stack([unit[k][:, :-1] for k in names["hist"]])
+        M["capped"] = {"price": {g: r(boot.value(ks)) for g, ks in caps.items()}, "over": r((held > 1.01).float().mean().item(), 4), "under": r((held < -0.01).float().mean().item(), 4),
+                       "max": r(held.max().item(), 3), "tests": {f"{g}_vs_{b}": test(boot, caps[g], names[b]) for g, b in (("hist_cap", "hist"), ("hist_cap", "classical"), ("wide_cap", "wide"), ("wide_cap", "classical"))}}
+        print(mk, "capped", M["capped"], flush=True)
         # power
         se = M["tests"]["hist_vs_classical"]["se"]
         M["power"] = {"se": r(se), "mde80": r((1.96 + 0.8416) * se), "sim_effect": r(sim), "at_sim": r(power(sim, se), 3),

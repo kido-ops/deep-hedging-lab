@@ -60,7 +60,7 @@ def main() -> None:
         if net_path(kind, EXPORT_SEED, fold).exists():
             nets[f"{kind}-{fold}" if fold else kind] = net_to_dict(load(kind, EXPORT_SEED, fold))
     (out / "networks.json").write_text(json.dumps(nets, separators=(",", ":")))
-    for name in ["results.json", "extensions.json", "distilled.json", "realdata.json", "walkforward.json", "advanced.json"]:
+    for name in ["results.json", "extensions.json", "distilled.json", "realdata.json", "walkforward.json", "diagnostics.json", "quotes.json", "advanced.json"]:
         res = ROOT / "results" / name
         if res.exists():
             shutil.copy(res, out / name)

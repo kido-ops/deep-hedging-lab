@@ -50,7 +50,7 @@ from .realdata import french, windows
 from .study import r, rl, test
 from .train import MODEL_DIR, ROOT, noisy_quote
 
-H10 = "https://www.federalreserve.gov/releases/h10/hist/dat00_bz.htm"
+H10 = "https://www.federalreserve.gov/releases/h10/hist/dat00_{}.htm"
 VOL_WIDE = (0.05, 0.60)
 FOLDS = {"1950": ("1950", "1970"), "1970": ("1970", "1990"), "1990": ("1990", "2010"), "2010": ("2010", "9999")}
 COSTS = [0.0005, 0.001, 0.002]
@@ -124,9 +124,9 @@ def past(dates: list[str], starts: list[str], cutoff: str) -> torch.Tensor:
     return torch.tensor([dates[first + i + 30] < cutoff for i in range(len(starts))])
 
 
-def h10() -> tuple[list[str], torch.Tensor]:
-    """(dates, reais per dollar) from the Federal Reserve's H.10 history page."""
-    req = urllib.request.Request(H10, headers={"User-Agent": "Mozilla/5.0"})
+def h10(code: str = "bz") -> tuple[list[str], torch.Tensor]:
+    """(dates, rates since 2000) from the Federal Reserve's H.10 history page of one currency; the default is reais per dollar."""
+    req = urllib.request.Request(H10.format(code), headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         text = re.sub(r"<[^>]+>", " ", resp.read().decode("latin1"))
     rows = [(datetime.datetime.strptime(d.title(), "%d-%b-%y").date().isoformat(), float(v)) for d, v in re.findall(r"(\d{1,2}-[A-Za-z]{3}-\d{2})\s+(\d+\.\d+)", text)]

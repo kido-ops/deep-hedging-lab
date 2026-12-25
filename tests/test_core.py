@@ -580,3 +580,31 @@ def test_owning_the_call_mirrors_selling_it():
         assert torch.allclose(short, -long_, atol=1e-3)
     short, long_ = (rollout(WhalleyWilmott(product=p), spot, 0.2, 0.002) for p in (CALL, LONG))
     assert torch.allclose(short, -long_, atol=1e-4)  # the band depends on gamma squared, so the trades mirror too
+
+
+def test_limits_panel_and_capped_training():
+    """The pooled price is the plain entropic price of all windows; a constant gain is recovered exactly; the clamp holds and still trains."""
+    from dhlab.diagnostics import Capped
+    from dhlab.limits import Panel
+    from dhlab.metrics import entropic
+    from dhlab.walkforward import make_net
+
+    gen = torch.Generator().manual_seed(5)
+    days = [f"{y}-{m:02d}-{d:02d}" for y in (2001, 2002) for m in range(1, 13) for d in range(1, 21)]
+    starts = {"x": days, "y": days[7:]}  # markets need not trade on the same days
+    pl = {m: {"a": torch.randn(len(s), generator=gen, dtype=torch.float64)} for m, s in starts.items()}
+    for m in pl:
+        pl[m]["b"] = pl[m]["a"] - 0.2
+    panel = Panel(pl, starts, 50)
+    assert abs(panel.price(["a"])[0] - entropic(torch.cat([pl["x"]["a"], pl["y"]["a"]]), 1.0).item()) < 1e-9
+    assert all(abs(v + 0.2) < 1e-9 for v in panel.diff(["a"], ["b"])["d"])
+    torch.manual_seed(0)
+    net = make_net()
+    with torch.no_grad():
+        [m for m in net.mlp.modules() if isinstance(m, torch.nn.Linear)][-1].bias[2] = 3.0  # push the band above delta
+    spot = Market("gbm", 0.2).simulate(400, generator_seed=2)
+    assert rollout(net, spot, 0.2, 0.001).max() > 1.01
+    unit = rollout(Capped(net), spot, 0.2, 0.001)
+    assert unit.min() >= 0 and unit.max() <= 1
+    entropic(hedge_pl(spot, unit, 0.001)).backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in net.parameters())

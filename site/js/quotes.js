@@ -15,7 +15,8 @@ export function renderQuotes(host, Q) {
   The gap between them holds only trading cost and the risk no hedge removes, so better hedging means a tighter quote. Under GBM at 10 bp the network quotes ${f(g.nn.bid, 2)} / ${f(g.nn.ask, 2)} and
   Whalley-Wilmott ${f(g.ww.bid, 2)} / ${f(g.ww.ask, 2)}.</p>
   <p>The network's gap is significantly narrower than textbook Whalley-Wilmott's in ${tally("nn_vs_ww")}, and than the version with tuned widths in ${tally("nn_vs_ww_tuned")}. At 10 bp it is
-  ${["gbm", "heston", "merton"].map((m) => `${Math.abs(cut(m))}% ${cut(m) >= 0 ? "narrower" : "wider"} than the textbook's under ${M[m]}`).join(", ")}.</p>
+  ${["gbm", "heston", "merton"].map((m) => `${Math.abs(cut(m))}% ${cut(m) >= 0 ? "narrower" : "wider"} than the textbook's under ${M[m]}`).join(", ")}.
+  Under jumps the gain is almost all on the ask (${f(at("merton").hedgers.ww.ask, 2)} to ${f(at("merton").hedgers.nn.ask, 2)}; the bid moves from ${f(at("merton").hedgers.ww.bid, 2)} to ${f(at("merton").hedgers.nn.bid, 2)}): a dealer who owns the call has little to fear from a jump.</p>
   <figure class="wide"><div class="fig3">${Object.keys(M).map((m, i) => `<div><p class="chart-title">(${"abc"[i]}) ${M[m]}</p><canvas data-m="${m}"></canvas></div>`).join("")}</div><div class="legend" id="qt-leg"></div>
     <figcaption>Ask minus bid for the at-the-money 30-day call at 20% vol, by trading cost; lower is better. Bars: 95% intervals. Each panel has its own scale.</figcaption></figure>
   <div class="scroll"><table id="qt-t"></table></div>

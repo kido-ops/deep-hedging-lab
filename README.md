@@ -65,6 +65,10 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
   There the design matters more: a network told the state but pinned to the analytic delta (2.390) loses to a free one told nothing (2.125).
 - **More instruments, other costs.** With a variance swap, the two-instrument network beats a tuned delta-vega hedge by 0.055 at
   10 bp; with fixed + impact costs a two-band network beats the tuned classical double band at every cost.
+- **Bid and ask** (`dhlab.quotes`, plan committed first). Nine more networks hedge a call the dealer *owns*, which gives both sides of the quote. The
+  network's ask-bid gap is significantly narrower than Whalley-Wilmott's, textbook and tuned per side, in all 12 (market, cost) cells. At 10 bp it is
+  0.548 against 0.640 (textbook) and 0.563 (tuned) under GBM, and 0.677 against 0.810 and 0.753 under Heston. Under jumps it is 1.72 against 3.22 and 3.20, almost all of it on
+  the ask: a dealer who owns the call has little to fear from a jump.
 - **On real markets, no reliable edge.** Networks trained on a wide simulated mix and then on real US returns from before each test
   period, against the best classical hedger chosen on the same past (plan committed before the results). At 10 bp, in % of the option
   premium, the network saves −7.8 [−21.9, 5.6] on US stocks 1950–2026 and 11.4 [−8.1, 21.7] on dollar/real 2000–2026, which it never
@@ -216,7 +220,7 @@ To view the site: `python scripts/serve.py` (a no-cache static server) or `pytho
 
 `site/js/engine.js` re-implements the study in about 200 lines of JavaScript: pfhedge's GBM, Merton and Heston/QE
 schemes, BS delta/gamma, the WW band, the MLP forward pass, realised vol, the distilled rule and the pfhedge P&L convention.
-A Web Worker runs it, so 5,000 paths × 30 days × 6 hedgers take one or two seconds on a laptop. `tests/test_js_parity.py` runs the
+A Web Worker runs it, so 5,000 paths × 30 days × 6 hedgers take about a second on a laptop. `tests/test_js_parity.py` runs the
 engine under Node and checks that the network bands match torch to 2e-5, that the JS simulators match pfhedge's terminal
 mean, vol and kurtosis, that JS prices, std and turnover for delta and WW match the Python study within a few percent, and
 that the realised-vol, shifted-band, spread and distilled hedgers give the same positions as Python on the same paths.

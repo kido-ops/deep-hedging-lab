@@ -187,4 +187,4 @@ Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/netwo
 
 // Three headline numbers, computed from the study files rather than typed in.
 
-optional("data/followup.json").then(data => renderTails($("tails"), data));
+optional("data/followup.json?v=transfer").then(data => { if (data?.challenge) renderTails($("tails"), data); else $("tails").textContent = "Tail results unavailable. Reload to retry."; });

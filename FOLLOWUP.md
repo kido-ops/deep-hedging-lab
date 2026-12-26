@@ -37,24 +37,34 @@ The [public protocol](https://github.com/kido-ops/deep-hedging-lab/commit/f9eb39
 | 10 bp, 5% domestic and 8% foreign | 216.93 | 194.81 | +22.11 |
 | 20 bp, delay, 5% domestic and 2% foreign | 320.47 | 299.88 | +20.59 |
 
-**BOVA11.** 2,640 candidates, 2,575 with entry quotes, 2,167 complete observations on 232 distinct entry dates (2024-02-15 to 2025-12-19). Median option entry plus exit half-spreads total R$ 0.245. Median ETF spread is R$ 0.050. The prior-day tight-spread subset has 1,152 observations. Values below are reais per ETF unit.
+**A stronger comparison, exploratory.** On 100,000 other jump paths the fixed band scored 5.6324, a four-parameter band fitted directly to CVaR scored 5.5908 and the two independently trained groups of 20 scored 5.5944 and 5.5957. Savings against the adaptive band were -0.004 [-0.022, +0.014] and -0.005 [-0.023, +0.013] dollars. These intervals resample paths with training held fixed. Two groups cannot establish reliability over repeated training.
 
-| Timing | Execution | Method | Mean P&L | CVaR | Tight subset CVaR | 2024 CVaR | 2025 CVaR |
-|---|---|---|---:|---:|---:|---:|---:|
-| Prior close | spread | delta | -0.5228 | 3.6257 | 2.6449 | 3.1279 | 3.8405 |
-| Prior close | spread | ww | -0.5301 | 3.6960 | 2.8682 | 3.1170 | 3.9304 |
-| Prior close | spread | ensemble | -0.5340 | 3.7621 | 2.9737 | 3.0425 | 4.0379 |
-| Prior close | mid | delta | 0.0499 | 1.3883 | 1.1623 | 1.3393 | 1.4171 |
-| Prior close | mid | ww | 0.0330 | 1.5581 | 1.3616 | 1.2979 | 1.6866 |
-| Prior close | mid | ensemble | 0.0272 | 1.5924 | 1.4359 | 1.2394 | 1.7469 |
-| Same close | spread | delta | -0.5292 | 3.6268 | 2.6023 | 3.1816 | 3.8560 |
-| Same close | spread | ww | -0.5419 | 3.6674 | 2.7259 | 3.1660 | 3.9046 |
-| Same close | spread | ensemble | -0.5370 | 3.7201 | 2.8734 | 3.0625 | 4.0086 |
-| Same close | mid | delta | 0.0426 | 1.3415 | 1.1216 | 1.3749 | 1.3180 |
-| Same close | mid | ww | 0.0201 | 1.4378 | 1.2422 | 1.4213 | 1.4435 |
-| Same close | mid | ensemble | 0.0234 | 1.4980 | 1.3354 | 1.2452 | 1.5882 |
+The additional simulation uses 30,000 tuning paths (830001) and 100,000 shared test paths (830002). Coordinate search minimizes empirical CVaR around the jump projection d. Buy and sell half-widths are multiplied by (1 + time × (2i/29 − 1)) × (1 + sensitivity × (4d(1−d) − 0.5)). Fitted buy, sell, time and sensitivity were [0.090625, 0.053125, 0.65625, 0.75]. The fixed band is nested. Both rules know the simulation law. This fit targets one scenario while the network trains across conditions.
 
-Under prior-close signals and quoted spreads the ensemble saves -0.1365 [-0.2827, +0.0296] vs delta and -0.0662 [-0.1429, +0.0350] vs textbook WW. The exploratory intervals are unadjusted.
+Seeds 120–139 repeat the wide recipe independently of 100–119. For each group size we split the 40 ordered seeds into disjoint groups and charge costs on net trades. The rows reuse seeds and paths. [All scores](results/challenge.json).
+
+| Networks | Groups | Mean CVaR | Min | Max |
+|---:|---:|---:|---:|---:|
+| 1 | 40 | 5.6014 | 5.5519 | 5.6660 |
+| 2 | 20 | 5.5981 | 5.5577 | 5.6267 |
+| 5 | 8 | 5.5959 | 5.5803 | 5.6135 |
+| 10 | 4 | 5.5954 | 5.5868 | 5.6028 |
+| 20 | 2 | 5.5951 | 5.5944 | 5.5957 |
+
+**BOVA11 transfer.** Each row averages loss components over that strategy’s own 123 worst observations. The mark includes option repricing and ETF gains at midpoints before financing. Financing includes the effect of funding actual spreads. Positive terms increase loss. Amounts in BRL per ETF unit, prior signals and quoted spreads.
+
+| Exit | Rule | Tail dates | Mark | Option spread | ETF spread | Funding | CVaR |
+|---|---|---:|---:|---:|---:|---:|---:|
+| expiry | delta | 67 | 0.341 | 1.056 | 0.314 | 1.149 | 2.860 |
+| expiry | iv | 62 | 0.533 | 1.027 | 0.264 | 1.090 | 2.914 |
+| expiry | ww | 55 | 0.094 | 1.019 | 0.574 | 1.301 | 2.988 |
+| expiry | ensemble | 72 | 0.189 | 1.224 | 0.320 | 1.196 | 2.928 |
+| day 5 target | delta | 93 | 0.768 | 2.651 | 0.147 | 0.275 | 3.842 |
+| day 5 target | iv | 92 | 0.732 | 2.651 | 0.148 | 0.278 | 3.809 |
+| day 5 target | ww | 87 | 0.927 | 2.593 | 0.130 | 0.245 | 3.895 |
+| day 5 target | ensemble | 84 | 0.983 | 2.613 | 0.111 | 0.255 | 3.963 |
+
+[Paired differences and intervals](README.md#new-study--mean-loss-in-the-worst-5) · [Previous complete-case study](https://github.com/kido-ops/deep-hedging-lab/blob/b486213/FOLLOWUP.md).
 
 ## What was trained
 
@@ -96,14 +106,16 @@ We freeze target schedules and vary execution, leaving the denominator at the sa
 
 We use [B3 historical quotations](https://www.b3.com.br/pt_br/market-data-e-indices/servicos-de-dados/market-data/historico/mercado-a-vista/cotacoes-historicas/) and the [file layout](https://www.b3.com.br/data/files/C8/F3/08/B4/297BE410F816C9E492D828A8/SeriesHistoricas_Layout.pdf), plus [daily Selic, Banco Central do Brasil series 11](https://dadosabertos.bcb.gov.br/dataset/11-taxa-de-juros---selic). Only aggregate results and input hashes are distributed for this replay.
 
-* Select BOVA11 and traded calls with the same underlying ISIN, quotation factor 1 and B3 market codes 010 and 070. Match symbol, expiration and strike. At the previous close require 10 trades, a positive uncrossed quote, strike within 4% of BOVA11 and 25–42 calendar days remaining at entry. A sensitivity subset requires a prior relative spread of at most 10%.
-* Require reported trades and two-sided quotes at entry and exit and valid ETF quotes from the prior signal date through exit. The first pass accepted 2,201 observations but produced nonfinite values because the prior ETF quote was not checked. Applying the same quote rule to that day removes 34 observations for every strategy and scenario. This complete-case filter uses future availability. It may exclude expensive failures to exit. Every contract-date gets equal weight. These are overlapping replays, not a self-financing portfolio of independent trades.
-* Sell at the daily best bid and cover at the ask five sessions later. Buy ETF units at ask and sell at bid, including the final unwind. Accrue net cash at daily Selic between sessions. The midpoint version removes spreads on both legs. The lagged version uses ETF signals through the previous session. The same-close alternative is optimistic. Starting volatility uses the prior 21 returns. Prices enter via forward log-moneyness using the prior Selic estimate and approximate time remaining. The frozen policies assume 10 bp for decisions, but cash accounting uses the observed spread instead. They do not use implied volatility or learn on the B3 test.
-* Report per-unit P&L in reais, including option premium. The paired sensitivity interval uses 2,000 moving-block draws of 20 observed entry dates per block, grouping all strikes. The sample is short, with repeated exposures. Closing quotes can be stale or asynchronous. There is no depth, queue, early assignment, tax, fee, borrow or market impact model. Actual trading profitability cannot be inferred. This is a five-session closeout study, distinct from the simulated hold to maturity.
+* Select BOVA11 and traded calls with the same underlying ISIN, quotation factor 1 and B3 market codes 010 and 070. Match symbol, expiration and strike. At the previous close require 10 trades, a positive uncrossed quote, strike within 4% of BOVA11 and 25–42 calendar days remaining at entry.
+* Of 2,640 candidates, 65 lack valid entry quotes. We apply a fixed end-of-file maturity cutoff to both horizons (128 exclusions). All 2,447 admitted trades stay in both replays on 260 entry dates. On day five, 71 lack an eligible exit. Keep hedging until the next valid traded quote or expiry, up to 21 additional sessions. No selection on subsequent liquidity.
+* Sell at bid. Repurchase at ask or pay positive intrinsic value using the ETF last price at expiry. This European cash equivalent omits exercise mechanics and early assignment. Close fractional ETF positions at exit. Missing ETF quotes affect 656 windows through maturity including signal days. Use last price for signals and suspend rebalancing until quotes return. Virtual target histories continue. For forced unwinds without quotes (88 short, 207 expiry), use last price with an assumed 1% half-spread. Midpoint scenarios omit spreads. As a sensitivity, trading at that proxy throughout gaps changes expiry CVaR from 2.928 to 2.955 for the network and from 2.860 to 2.932 for delta. WW changes from 2.988 to 2.886, reversing its ranking against the network.
+* Signals use actual calendar days from the prior session to expiry divided by 365, including weekends. Annualize trailing 21-return volatility and current daily Selic on 252 sessions. Use flat carry in forward moneyness and realized daily Selic for cash. Same-close signals are optimistic. The network and WW retain their simulation scale and 10 bp input. ETF costs use observed quotes when available.
+* Invert the European call midpoint at each signal date with zero distributions and volatility between 1% and 300%. Missing or infeasible prices retain the last usable estimate (initially trailing volatility) for 6,828 of 58,242 prior-close decisions through expiry. Only IV delta uses this extra input.
+* These overlapping hypothetical trades have equal weight. Paired moving-block bootstrap uses 2,000 draws of blocks of 20 entry dates with strikes grouped. Intervals are exploratory and unadjusted. Closing quotes may be stale or asynchronous. Depth, queue, taxes, fees, borrow and impact are omitted. Training holds to maturity without final stock liquidation. Transfer changes execution and funding, and the shorter exit adds repricing risk.
 
 ## Reproduction
 
-Use Python 3.12 with the development dependencies (our run used torch 2.16.0, pfhedge 0.23.0 and NumPy 1.26.4). Start from the repository root. The default reuses the committed weights. TRAIN=1 regenerates all 60 fits and overwrites the corresponding checkpoints. Use a separate checkout for retraining. Upstream revisions, random generators and hardware can affect reruns. The FX replay aborts on changed H.10 input hashes. The scripts record the US training data hash and B3 input hashes.
+Use Python 3.12 with the development dependencies (our run used torch 2.16.0, pfhedge 0.23.0 and NumPy 1.26.4). Start from the repository root. The default reuses the committed weights. TRAIN=1 regenerates all 80 fits and overwrites the corresponding checkpoints. Use a separate checkout for retraining. Upstream revisions, random generators and hardware can affect reruns. The FX replay aborts on changed H.10 input hashes. The scripts record the US training data hash and B3 input hashes.
 
 ```sh
 INPUTS=$(mktemp -d)

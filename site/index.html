@@ -20,7 +20,7 @@
     <div class="hero-text">
       <div class="eyebrow">Research note · interactive</div>
       <h1>Deep Hedging Lab</h1>
-      <p class="lede">You sold a promise to pay if a stock rises. Buying shares protects you, but each trade costs money. When should you trade? We test trading rules in simulations, on 13 exchange rates and with Brazilian option quotes.</p>
+      <p class="lede">Can a network protect an option seller better than a simple rule? In one registered simulation, it cut average loss in the worst 5% by <strong>0.66%</strong>. The advantage disappeared against a simple adaptive rule in a second test. Brazilian quotes showed no clear gain.</p>
       <div class="hero-ctas">
         <a class="btn primary" href="tour.html">New to this? Take the 2-minute tour <span aria-hidden="true">→</span></a>
         <a class="btn" href="#play">Play the hedging game</a>
@@ -52,8 +52,10 @@
 <main class="wrap">
   <section class="note" id="findings">
     <h2>Main results</h2>
+    <div id="tails"><p class="status">Loading tail losses…</p></div>
+    <h2>Earlier study · a different risk measure</h2>
+    <p>The original score gives extreme losses exponential weight. It can diverge in these models. The counts below describe finite samples only. The later study changed the loss, training and comparison rules together.</p>
     <div id="summary"><p class="status">Loading study results…</p></div>
-    <div id="tails"></div>
   </section>
 
   <section id="lab">
@@ -237,7 +239,6 @@
 
   <article class="note">
     <div id="note-body"><p class="status">Loading study results…</p></div>
-    <div id="tails"></div>
   </article>
 </main>
 

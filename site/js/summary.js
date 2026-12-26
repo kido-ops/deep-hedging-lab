@@ -6,7 +6,7 @@ export function renderSummary(host, R, W, L) {
   const cells = R.in_model.filter((r) => r.cost > 0), wins = cells.filter((r) => ["ww", "delta", "leland", "ww_tuned"].every((b) => r.tests[`nn_vs_${b}`].sig === -1)).length;
   const rec = Math.round(100 * Math.min(...M3.map((m) => { const h = at(m); return (h.ww.price - h.distilled.price) / (h.ww.price - h.nn.price); })));
   const items = [
-    [`${wins}/${cells.length}`, "Simulated wins after adjustment", "The network beat delta, Leland and both versions of Whalley–Wilmott in the calm and changing-volatility models. None of the four jump settings cleared the statistical threshold against all four rules.", "fig-price"],
+    [`${wins}/${cells.length}`, "Original sample · Holm count", "The network beat delta, Leland and both versions of Whalley–Wilmott in the calm and changing-volatility models. None of the four jump settings cleared the statistical threshold against all four rules.", "fig-price"],
     [`≈${rec}%`, "The smallest share recovered", "At 10 bp, six coefficients tuned separately for each market recover about 82–95% of the estimated gain over the textbook band. One shared formula loses to that band in the calm market.", "fig-distill"],
   ];
   let chart = "";

@@ -1,4 +1,4 @@
-"""B3 BOVA11 five-session mark-to-market replay. Only aggregates are published."""
+"""B3 BOVA11 transfer replay with delayed exits and expiry. Only aggregates are published."""
 
 import datetime as dt
 import hashlib
@@ -13,7 +13,6 @@ import torch
 from cvar_eval import SEEDS, es, policy
 
 from dhlab.hedgers import RV_LAMBDA, BSDelta, WhalleyWilmott
-from dhlab.markets import DT
 
 
 def read(folder):
@@ -23,13 +22,18 @@ def read(folder):
         hashes[file] = hashlib.sha256(path.read_bytes()).hexdigest()
         if file.endswith("json"):
             rates = {
-                dt.datetime.strptime(x["data"], "%d/%m/%Y").date(): float(x["valor"]) / 100
+                dt.datetime.strptime(x["data"], "%d/%m/%Y").date(): float(x["valor"])
+                / 100
                 for x in json.loads(path.read_text())
             }
             continue
         with zipfile.ZipFile(path) as z:
             for row in z.open(z.namelist()[0]):
-                if row[:2] != b"01" or row[12:16] != b"BOVA" or row[230:242] != b"BRBOVACTF003":
+                if (
+                    row[:2] != b"01"
+                    or row[12:16] != b"BOVA"
+                    or row[230:242] != b"BRBOVACTF003"
+                ):
                     continue
                 day = dt.datetime.strptime(row[2:10].decode(), "%Y%m%d").date()
                 key = row[12:24].strip()
@@ -40,92 +44,19 @@ def read(folder):
                     spot[day] = last, bid, ask
                 elif row[24:27] == b"070" and int(row[147:152]) > 0:
                     strike = int(row[188:201]) / 100
-                    expiry = dt.datetime.strptime(row[202:210].decode(), "%Y%m%d").date()
-                    calls.setdefault(day, {})[(key, expiry, strike)] = bid, ask, int(row[147:152])
+                    expiry = dt.datetime.strptime(
+                        row[202:210].decode(), "%Y%m%d"
+                    ).date()
+                    calls.setdefault(day, {})[(key, expiry, strike)] = (
+                        bid,
+                        ask,
+                        int(row[147:152]),
+                    )
     return spot, calls, rates, hashes
 
 
 def valid(bid, ask):
     return 0 < bid <= ask
-
-
-def entries(spot, calls, rates):
-    days = sorted(spot)
-    chosen, filled = 0, 0
-    rows = []
-    for j in range(22, len(days) - 5):
-        signal, entry, exit_day = days[j - 1], days[j], days[j + 5]
-        past = np.array([spot[d][0] for d in days[j - 22 : j]])
-        vol = np.clip(np.diff(np.log(past)).std(ddof=1) * math.sqrt(250), 0.05, 0.6)
-        for k, (bid, ask, n) in calls.get(signal, {}).items():
-            _, exp, strike = k
-            if not (
-                25 <= (exp - entry).days <= 42
-                and abs(strike / past[-1] - 1) <= 0.04
-                and n >= 10
-                and valid(bid, ask)
-            ):
-                continue
-            chosen += 1
-            b, a, _ = calls.get(entry, {}).get(k, (0, 0, 0))
-            if not valid(b, a):
-                continue
-            filled += 1
-            b2, a2, _ = calls.get(exit_day, {}).get(k, (0, 0, 0))
-            quotes = [spot[d] for d in days[j - 1 : j + 6]]
-            if not valid(b2, a2) or not all(valid(x[1], x[2]) for x in quotes):
-                continue
-            carry = [
-                math.prod(1 + rates[d] for d in rates if start <= d < end) - 1
-                for start, end in zip(days[j : j + 5], days[j + 1 : j + 6])
-            ]
-            rows.append(
-                (
-                    entry,
-                    quotes,
-                    strike,
-                    vol,
-                    (exp - entry).days,
-                    rates[signal],
-                    carry,
-                    b,
-                    a2,
-                    (b + a) / 2,
-                    (b2 + a2) / 2,
-                    (ask - bid) / ((ask + bid) / 2),
-                )
-            )
-    return rows, chosen, filled
-
-
-def positions(h, mid, strike, vol, days, rate, lag):
-    prev = torch.zeros_like(vol)
-    rv = vol**2
-    out = []
-    for i in range(5):
-        t = i + 1 - lag
-        if t:
-            rv = RV_LAMBDA * rv + (1 - RV_LAMBDA) * (mid[:, t] / mid[:, t - 1]).log() ** 2 / DT
-        tau = (days + lag) / 365 - i * DT
-        lm = (mid[:, t] / strike).log() + tau * rate
-        prev = h.step(lm, tau, vol, torch.full_like(vol, 0.001), prev, rv=rv.sqrt())
-        out.append(prev)
-    return torch.stack(out, 1).double().numpy()
-
-
-def pnl(u, quotes, carry, sell, buy, use_spread):
-    mid = quotes[:, :, 1:].mean(2)
-    half = (quotes[:, :, 2] - quotes[:, :, 1]) / 2 if use_spread else np.zeros_like(mid)
-    cash = sell.copy()
-    old = 0.0
-    for i in range(6):
-        target = u[:, i] if i < 5 else 0.0
-        trade = target - old
-        cash -= trade * mid[:, i + 1] + abs(trade) * half[:, i + 1]
-        if i < 5:
-            cash *= 1 + carry[:, i]
-        old = target
-    return cash - buy
 
 
 def date_intervals(dates, losses, block=20):
@@ -134,7 +65,7 @@ def date_intervals(dates, losses, block=20):
     n = int(codes.max()) + 1
     groups = [np.flatnonzero(codes == i) for i in range(n)]
     rng = np.random.default_rng(820030)
-    contrasts = {name: [] for name in ("delta", "ww")}
+    contrasts = {name: [] for name in tuple(k for k in losses if k != "ensemble")}
     for _ in range(2000):
         starts = rng.integers(n - block + 1, size=math.ceil(n / block))
         draw = (starts[:, None] + np.arange(block)).ravel()[:n]
@@ -143,62 +74,236 @@ def date_intervals(dates, losses, block=20):
         for name, samples in contrasts.items():
             samples.append(es(losses[name][idx]) - score)
     return {
-        name: [es(losses[name]) - es(losses["ensemble"]), *np.quantile(v, [0.025, 0.975]).tolist()]
+        name: [
+            es(losses[name]) - es(losses["ensemble"]),
+            *np.quantile(v, [0.025, 0.975]).tolist(),
+        ]
         for name, v in contrasts.items()
     }
+
+
+def remaining(ordinals, expiry, signal):
+    return (ordinals[expiry] - ordinals[signal]) / 365
+
+
+def suspend(u, available):
+    """Keep actual holdings on a missing ETF quote. Targets remain virtual."""
+    actual = u.copy()
+    for i in range(u.shape[1]):
+        actual[:, i] = np.where(
+            available[:, i], u[:, i], actual[:, i - 1] if i else 0.0
+        )
+    return actual
+
+
+def sample(spot, calls, rates):
+    days = sorted(spot)
+    index = {day: i for i, day in enumerate(days)}
+    rows = []
+    counts = {
+        "selected": 0,
+        "entry_available": 0,
+        "cutoff": 0,
+        "missing_five": 0,
+        "missing_etf": 0,
+    }
+    for j in range(22, len(days) - 5):
+        prior = days[j - 1]
+        past = np.array([spot[d][0] for d in days[j - 22 : j]])
+        vol = np.clip(np.diff(np.log(past)).std(ddof=1) * math.sqrt(252), 0.05, 0.6)
+        for key, (bid, ask, n) in calls.get(prior, {}).items():
+            _, expiry, k = key
+            if not (
+                25 <= (expiry - days[j]).days <= 42
+                and abs(k / past[-1] - 1) <= 0.04
+                and n >= 10
+                and valid(bid, ask)
+            ):
+                continue
+            counts["selected"] += 1
+            b, a, _ = calls.get(days[j], {}).get(key, (0, 0, 0))
+            if not valid(b, a):
+                continue
+            counts["entry_available"] += 1
+            if expiry > days[-1]:
+                counts["cutoff"] += 1
+                continue
+            end = index[expiry]
+            quotes = [
+                calls.get(d, {}).get(key, (0, 0, 0))[:2] for d in days[j - 1 : end + 1]
+            ]
+            exit5 = next(
+                (i for i in range(5, end - j) if valid(*quotes[i + 1])), end - j
+            )
+            counts["missing_five"] += int(exit5 > 5)
+            counts["missing_etf"] += int(
+                any(not valid(*spot[d][1:]) for d in days[j - 1 : end + 1])
+            )
+            rows.append((j, end - j, k, vol, quotes, exit5))
+    return days, rows, counts
+
+
+def implied(s, k, t, r, price, fallback):
+    """Invert a European call midpoint, rolling forward the last valid estimate."""
+    discounted = k * torch.exp(-r * t)
+
+    def value(v):
+        z = v * t.sqrt()
+        d = (torch.log(s / discounted) + z.square() / 2) / z
+        return s * torch.special.ndtr(d) - discounted * torch.special.ndtr(d - z)
+
+    lo, hi = torch.full_like(s, 0.01), torch.full_like(s, 3.0)
+    ok = (price > value(lo)) & (price < value(hi))
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        below = value(mid) < price
+        lo, hi = torch.where(below, mid, lo), torch.where(below, hi, mid)
+    return torch.where(ok, (lo + hi) / 2, fallback), ok
+
+
+def signals(h, features, use_iv=False):
+    prev = torch.zeros_like(features[0][0])
+    out = []
+    for lm, t, v, rv, iv in features:
+        prev = h.step(
+            lm, t, iv if use_iv else v, torch.full_like(v, 0.001), prev, rv=rv
+        )
+        out.append(prev)
+    return torch.stack(out, 1).double().numpy()
+
+
+def ledger(u, mid, half, carry, entry, exit_mid, option_cost, horizon):
+    # Columns include liquidation. Separate financing on the actual cash account.
+    live = np.arange(mid.shape[1])[None, :] < horizon[:, None]
+    units = np.where(live, np.pad(u, ((0, 0), (0, 1))), 0)
+    trades = np.diff(units, prepend=0, axis=1)
+    flows = trades * mid
+    fees = abs(trades) * half
+    cash = entry.copy()
+    interest = np.zeros_like(cash)
+    for i in range(mid.shape[1]):
+        cash -= flows[:, i] + fees[:, i]
+        earned = cash * carry[:, i] * live[:, i]
+        interest += earned
+        cash += earned
+    parts = {
+        "mark": exit_mid - entry + flows.sum(1),
+        "option": option_cost,
+        "etf": fees.sum(1),
+        "funding": -interest,
+    }
+    return parts
 
 
 @torch.no_grad()
 def run(folder):
     torch.set_num_threads(1)
     spot, calls, rates, hashes = read(folder)
-    rows, selected, filled = entries(spot, calls, rates)
-    dates, quotes, k, v, d, r, c, sell, buy, ms, mb, relative = map(np.asarray, zip(*rows))
-    out = {
-        "hashes": hashes,
-        "selected": selected,
-        "entry_available": filled,
-        "complete": len(rows),
-        "dates": len(set(dates)),
-        "first": str(min(dates)),
-        "last": str(max(dates)),
-    }
-    liquid = relative <= 0.10
-    out.update(
-        tight_count=int(liquid.sum()),
-        median_option_roundtrip=float(np.median(ms - sell + buy - mb)),
-        median_underlying_spread=float(np.median(quotes[:, 1:, 2] - quotes[:, 1:, 1])),
+    days, rows, out = sample(spot, calls, rates)
+    j, end, k, v, quotes, five = zip(*rows)
+    j, end, k, v, five = map(np.asarray, (j, end, k, v, five))
+    dates = np.array(days)[j]
+    n = len(rows)
+    col = np.arange(end.max() + 1)
+    ix = j[:, None] + np.minimum(col, end[:, None])
+    etf = np.array([spot[d] for d in days])
+    good = (etf[:, 1] > 0) & (etf[:, 2] >= etf[:, 1])
+    mids = np.where(good, etf[:, 1:].mean(1), etf[:, 0])
+    halves = np.where(good, (etf[:, 2] - etf[:, 1]) / 2, 0.01 * mids)
+    daily = np.array(
+        [
+            math.prod(1 + rates[d] for d in rates if a <= d < b) - 1
+            for a, b in zip(days, days[1:] + days[-1:])
+        ]
     )
-    args = [torch.tensor(x, dtype=torch.float32) for x in (quotes[:, :, 1:].mean(2), k, v, d, 250 * np.log1p(r))]
-    for lag in (0, 1):
-
-        def hold(h, lag=lag):
-            return positions(h, *args, lag)
-
+    ordinals = np.array([d.toordinal() for d in days])
+    option = np.array([q + [q[-1]] * (len(col) + 1 - len(q)) for q in quotes])
+    bid, ask = option[:, 1, 0], option[:, 1, 1]
+    out.update(
+        hashes=hashes, complete=n, dates=len(set(dates)), max_delay=int(max(five - 5))
+    )
+    tensor = lambda a: torch.as_tensor(a, dtype=torch.float32)
+    strike, vol = tensor(k), tensor(v)
+    for lag in (1, 0):
+        features = []
+        rv = vol.square()
+        iv = vol
+        misses = 0
+        for i in range(end.max()):
+            idx = j + np.minimum(i, end - 1) - lag
+            s = tensor(mids[idx])
+            t = tensor(remaining(ordinals, j + end, idx))
+            r = tensor([252 * math.log1p(rates[days[x]]) for x in idx])
+            if i or not lag:
+                rv = (
+                    RV_LAMBDA * rv
+                    + (1 - RV_LAMBDA)
+                    * 252
+                    * torch.log(s / tensor(mids[idx - 1])).square()
+                )
+            a, b = option[:, i + 1 - lag, :].T
+            iv, ok = implied(
+                s,
+                strike,
+                t,
+                r,
+                tensor(np.where((a > 0) & (b >= a), (a + b) / 2, 0)),
+                iv,
+            )
+            misses += int((~ok.numpy() & (i < end)).sum())
+            features.append((torch.log(s / strike) + r * t, t, vol, rv.sqrt(), iv))
+        if lag:
+            out.update(iv_fallback=misses, decisions=int(end.sum()))
         units = {
-            "delta": hold(BSDelta()),
-            "ww": hold(WhalleyWilmott()),
-            "ensemble": sum(hold(policy(i)) for i in SEEDS) / len(SEEDS),
+            "delta": signals(BSDelta(), features),
+            "iv": signals(BSDelta(), features, True),
+            "ww": signals(WhalleyWilmott(), features),
+            "ensemble": sum(signals(policy(i), features) for i in SEEDS) / len(SEEDS),
         }
-        for spread in (True, False):
-            scores, losses = {}, {}
-            for name, u in units.items():
-                p = pnl(u, quotes, c, sell if spread else ms, buy if spread else mb, spread)
-                if not np.isfinite(p).all():
-                    raise ValueError((name, lag, dates[~np.isfinite(p)][:8]))
-                losses[name] = -p
-                scores[name] = {
-                    "mean": float(p.mean()),
-                    "es": es(-p),
-                    "sd": float(p.std()),
-                    "tight_es": es(-p[liquid]),
-                    "annual": {str(y): es(-p[[x.year == y for x in dates]]) for y in (2024, 2025)},
-                }
-            if lag and spread:
-                out["paired_vs_ensemble"] = date_intervals(dates, losses)
-            out["lag" + str(lag) + ("_spread" if spread else "_mid")] = scores
+        for name, h in [("five", five), ("expiry", end)]:
+            a, b = option[np.arange(n), h + 1, :].T
+            close = np.where(h == end, np.maximum(etf[j + end, 0] - k, 0), (a + b) / 2)
+            for spread, pause in [(True, True), (False, True), (True, False)]:
+                entry = bid if spread else (bid + ask) / 2
+                fee = ((ask - bid) / 2 + np.where(h == end, 0, (b - a) / 2)) * spread
+                results, losses = {}, {}
+                for key, u in units.items():
+                    parts = ledger(
+                        suspend(u, good[ix]) if pause else u,
+                        mids[ix],
+                        halves[ix] * spread,
+                        daily[ix],
+                        entry,
+                        close,
+                        fee,
+                        h,
+                    )
+                    # Rebase the mark to the option midpoint, keeping actual interest.
+                    parts["mark"] -= ((ask - bid) / 2) * spread
+                    loss = sum(parts.values())
+                    tail = np.argsort(-loss)[: math.ceil(0.05 * n)]
+                    losses[key] = loss
+                    results[key] = {
+                        "es": es(loss),
+                        "mean": -loss.mean(),
+                        "tail_dates": len(set(dates[tail])),
+                        "tail": {p: x[tail].mean() for p, x in parts.items()},
+                        "annual": {
+                            str(y): es(loss[[d.year == y for d in dates]])
+                            for y in (2024, 2025)
+                        },
+                    }
+                prefix = ("" if name == "five" else "expiry_") + (
+                    "" if pause else "proxy_"
+                )
+                out[prefix + f"lag{lag}_" + ("spread" if spread else "mid")] = results
+                if lag and spread and pause:
+                    out[prefix + "missing_unwind"] = int((~good[j + h]).sum())
+                    out[prefix + "paired_vs_ensemble"] = date_intervals(dates, losses)
     return out
 
 
 if __name__ == "__main__":
-    Path("results/traded.json").write_text(json.dumps(run(Path(sys.argv[1])), indent=2, allow_nan=False) + "\n")
+    Path("results/traded.json").write_text(
+        json.dumps(run(Path(sys.argv[1])), indent=2, allow_nan=False) + "\n"
+    )

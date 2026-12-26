@@ -8,7 +8,7 @@ const label = k => k.startsWith("projection_") ? "Jump hedge · width " + k.spli
 export const conclusion = p => p.saving[1] > 0 ? "The ensemble reduced tail loss in this simulation." :
   p.saving[2] < 0 ? "The classical rule reduced tail loss in this simulation." : "The simulation left the difference uncertain.";
 
-export function tailBars(data, caseName="lag1_spread") {
+export function tailBars(data, caseName="expiry_lag1_spread",compact=false) {
   const p = data.primary, b = data.b3[caseName];
   const bars = (title,rows,prefix) => {
     const hi = Math.max(...rows.map(r=>r[1]));
@@ -16,24 +16,30 @@ export function tailBars(data, caseName="lag1_spread") {
       <div><i class="${i===rows.length-1 ? "tail-net" : ""}" style="width:${100*v/hi}%"></i></div></div>`).join("")}</div>`;
   };
   return bars("Simulated jumps · 30 days",[[label(p.selected),p.classical[p.selected]],["20 networks together",p.ensemble]],"$") +
-    bars("BOVA11 · five sessions",[["BS delta",b.delta.es],["Classic band",b.ww.es],["20 networks together",b.ensemble.es]],"R$");
+    bars(caseName.startsWith("expiry") ? "BOVA11 · at expiry" : "BOVA11 · target exit day 5",[["BS delta",b.delta.es],["Delta · implied vol",b.iv.es],...(compact ? [] : [["Classic band",b.ww.es]]),["20 networks together",b.ensemble.es]],"R$");
 }
 
 export function renderTails(host,data) {
   if (!data) return;
   const {primary:p,fx,b3:b,state} = data;
+  const c=data.challenge;
   const scores = Object.values(p.seeds);
   const row = (title,c) => `<tr><th scope="row">${title}</th><td>${pc(c.classical)}</td><td>${pc(c.ensemble)}</td><td>${pc(c.saving)}</td></tr>`;
   host.innerHTML = `<div class="eyebrow">Follow-up · 20 independent training runs</div>
     <h3>How bad were the worst 5% of losses?</h3>
     <p>CVaR averages the losses in that worst 5% for each strategy. Lower is better. We averaged the share positions before charging trading costs. Each chart starts at zero and has its own scale.</p>
-    <div class="tail-layout"><div><p><strong>Registered simulation.</strong> ${conclusion(p)} Savings per call on 100,000 new paths were ${fmt(p.saving)} dollars (95% paired interval). Individual networks scored $${fixed(Math.min(...scores))} to $${fixed(Math.max(...scores))}. The classical rule was selected on a separate sample.</p>
-    <p><strong>Brazilian options · exploratory.</strong> We model selling at the bid and covering at the ask five sessions later using B3 quotes and Selic financing. ${b.complete.toLocaleString("en-US")} of ${b.selected.toLocaleString("en-US")} candidates had the required quotes. Overlapping observations on ${b.dates} entry dates, 2024–25. Prices are per ETF unit. Missing quotes can bias the sample. Fills are hypothetical.</p>
-    <p>With delayed signals and quoted spreads, savings in reais per unit were ${fmt(b.paired_vs_ensemble.delta)} against delta and ${fmt(b.paired_vs_ensemble.ww)} against the classic band. Brackets show exploratory 95% intervals.</p>
-    <fieldset><legend>Brazilian replay assumptions</legend>
+    <div class="tail-layout"><div><p><strong>Registered simulation.</strong> ${conclusion(p)} Savings per call on 100,000 new paths were ${fmt(p.saving)} dollars (95% paired interval). Individual networks scored $${fixed(Math.min(...scores))} to $${fixed(Math.max(...scores))}. We selected the rule on separate paths. In a second, exploratory test neither group of 20 showed a clear gain over an adaptive rule.</p>
+    <p><strong>Transfer to Brazilian options.</strong> The same networks faced real BOVA11 quotes and interest on borrowed cash. We model selling at the bid and either paying the payoff at expiry or buying back at the ask from day five. These hypothetical trades overlap across ${b.dates} dates in 2024–25.</p>
+    <p>Of ${b.selected} candidates, ${b.selected-b.entry_available} lacked entry quotes and ${b.cutoff} expired beyond the data. We kept all ${b.complete} remaining trades. ${b.missing_five} had to wait beyond day five. Without ETF quotes, we pause rebalancing and estimate exit costs. The implied volatility rule uses option quotes to estimate how much prices might move.</p>
+    <fieldset><legend>Explore the transfer test</legend>
+    <label><input type="checkbox" checked data-expiry> Hold until expiry</label>
     <label><input type="checkbox" checked data-lag> Use the prior close for hedge decisions</label>
     <label><input type="checkbox" checked data-spread> Cross the quoted spreads</label></fieldset></div>
     <div class="tail-output" aria-live="polite"></div></div>
+    <details><summary>Does a simpler rule catch up?</summary>
+    <p>On 100,000 separate simulated paths, we compared two groups of 20 networks with a four-parameter rule tuned directly for the worst 5%. Its band changes with time and the hedge target. Lower loss is better.</p>
+    <p>Fixed band $${fixed(c.constant)} · Adaptive band $${fixed(c.adaptive)} · First group $${fixed(c.groups[20][0])} · New group $${fixed(c.groups[20][1])}.</p>
+    <p>Savings against the adaptive rule with 95% intervals were ${fmt(c.saving_100)} and ${fmt(c.saving_120)} dollars. These exploratory intervals hold the fits fixed. Two groups cannot establish training reliability.</p></details>
     <details><summary>All 20 runs and the combined position</summary>
     <p>Each seed starts a different network. The FX column uses the corresponding networks after training on earlier US returns. Trading the average position can change both costs and which losses fall into the worst 5%.</p>
     <div class="scroll"><table><thead><tr><th>Run</th><th>Jumps ($)</th><th>FX (% of premium)</th></tr></thead><tbody>
@@ -47,10 +53,12 @@ export function renderTails(host,data) {
     ${row("10 bp · zero rates",fx.cases.base)}${row("One-day delay",fx.cases.lag)}${row("Rates 5% / 2%",fx.cases.positive)}${row("Rates 5% / 8%",fx.cases.negative)}${row("5% / 2% · delay · 20 bp",fx.cases.wide_lag)}</tbody></table></div></details>
     <p class="hint"><a href="https://github.com/kido-ops/deep-hedging-lab/blob/f9eb39d/PROTOCOL.md">Registered plan</a> · <a href="https://github.com/kido-ops/deep-hedging-lab/blob/main/FOLLOWUP.md">Methods, data and limitations</a>. The interactive simulator below uses the original networks.</p>`;
   const update = () => {
-    const key = "lag" + Number(host.querySelector("[data-lag]").checked) + (host.querySelector("[data-spread]").checked ? "_spread" : "_mid");
-    const timing = key.startsWith("lag1") ? "Prior close" : "Same close";
-    const cost = key.endsWith("_spread") ? "quoted spreads" : "midpoints";
-    host.querySelector(".tail-output").innerHTML = tailBars(data,key) + `<p class="hint">BOVA11 · ${timing} · ${cost}</p>`;
+    const prefix = host.querySelector("[data-expiry]").checked ? "expiry_" : "";
+    const key = prefix + "lag" + Number(host.querySelector("[data-lag]").checked) + (host.querySelector("[data-spread]").checked ? "_spread" : "_mid");
+    const selected=b[key].ensemble, t=selected.tail, paired=b[prefix+"paired_vs_ensemble"];
+    host.querySelector(".tail-output").innerHTML = tailBars(data,key) +
+      `<p class="hint">Network losses in its worst 5% (R$ per unit) · hedge and option revaluation ${fixed(t.mark)}, option spread ${fixed(t.option)}, ETF spread ${fixed(t.etf)}, financing ${fixed(t.funding)}. Each strategy has its own worst cases.</p>` +
+      (key.endsWith("lag1_spread") ? `<p class="hint">Savings vs delta ${fmt(paired.delta)}, vs implied-volatility delta ${fmt(paired.iv)}, vs classic band ${fmt(paired.ww)}. Exploratory 95% intervals in reais. ${prefix ? "All include zero." : "The interval against implied-volatility delta favours that rule. This comparison was exploratory."}</p>` : '<p class="hint">Sensitivity only. Same-close signals and midpoint trades can be optimistic.</p>');
   };
   host.addEventListener("change",update);
   update();

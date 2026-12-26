@@ -18,5 +18,7 @@ fi
 "$PY" scripts/seed_state.py
 "$PY" scripts/cvar_fx.py
 "$PY" scripts/b3_options.py "$DATA"
+if [ "${TRAIN:-0}" = 1 ]; then "$PY" scripts/replicate.py $(seq 120 139); fi
+"$PY" scripts/challenge.py
 "$PY" scripts/export_followup.py
 "$PY" scripts/check_followup.py

@@ -1,4 +1,4 @@
-import { tailBars, conclusion } from "./tails.js";
+import { tailBars } from "./tails.js";
 // Guided tour: one idea per chapter, in plain language, every number read from the study files.
 // Chapters 1-4 tell one continuous story on the same simulated path: you sold an option →
 // delta hedging → the classical no-trade band → the band the network learned.
@@ -134,7 +134,7 @@ const SLIDES = [
     take: () => {
       const n = R.in_model.filter((r) => r.cost > 0).length;
       const wins = R.in_model.filter((r) => r.cost > 0 && ["ww", "delta", "leland", "ww_tuned"].every((b) => r.tests[`nn_vs_${b}`].sig === -1)).length;
-      return `Across ${n} market and cost settings, it beats delta, Leland and both classic bands together in ${wins}, after correcting for multiple comparisons.`;
+      return `It cleared all four comparisons in ${wins} of ${n} settings after adjustment. This score can grow without bound, so we later tested a different measure.`;
     },
     visual: "results",
   },
@@ -190,9 +190,9 @@ const SLIDES = [
   },
   {
     id: "tail", chap: "Worst losses", title: "What happens on bad days?", when: () => !!follow,
-    body: () => `<p>We trained 20 networks to reduce the average loss in the worst 5% of cases. They trade their average position. Shorter bars mean smaller losses.</p>
-      <p>${conclusion(follow.primary)} The 18 classical candidates included a rule that accounts for jumps.</p>`,
-    take: () => `With Brazilian quotes, spreads, interest and a one-day delay, the networks showed no clear gain over delta. Trades are hypothetical. Compare bars within each chart only.`,
+    body: () => `<p>A strategy can do well most days and still suffer a few huge losses. We retrained 20 networks to focus on the worst 5% and traded their average position.</p>
+      <p>Loss fell 0.66% against a fixed rule in the planned test. In a separate test, neither group of 20 beat an adaptive rule clearly. Shorter bars are better within each chart.</p>`,
+    take: () => `We then tried the same networks on Brazilian quotes. At expiry we found no clear winner. With a planned day-five exit, a simple rule using option quotes did better in this exploratory test. These trades are hypothetical.`,
     visual: "tail",
   },
   {
@@ -215,7 +215,7 @@ function renderCover(dir) {
       <div class="t-copy">
         <div class="t-kicker"><span class="pill">Guided tour</span>${ch.length} short chapters · about 2 minutes</div>
         <h1 class="t-hero">How a neural network learns when <em>not</em> to trade.</h1>
-        <p class="t-lede">A plain-language walk through what the Deep Hedging Lab found. No finance background needed: every
+        <p class="t-lede">The network narrowly beat a fixed rule. A simple rule that adapts came just as close in a second test. Every
           <button type="button" class="term" data-def="tour">dotted word</button> has a short definition.</p>
         <div class="t-cover-cta">
           <button type="button" class="t-start" id="t-start">Start the tour <span class="arr" aria-hidden="true">→</span></button>
@@ -266,7 +266,7 @@ function drawVisual(S, animate) {
   const vis = $("t-vis");
   if (S.scene) return storyVisual(vis, S, animate && !reduced);
   if (!vis) return;
-  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, tail: el => { el.innerHTML = `<div>${tailBars(follow)}</div>`; }, cta: ctaVisual })[S.visual](vis);
+  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
 }
 
 const stacked = () => matchMedia("(max-width: 960px), (max-height: 640px)").matches;
@@ -559,7 +559,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), opt("data/followup.json")]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), opt("data/followup.json?v=transfer")]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   bindNav();

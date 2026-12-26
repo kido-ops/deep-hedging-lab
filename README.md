@@ -4,6 +4,8 @@
 
 **Does a neural hedger beat Black-Scholes delta and Whalley-Wilmott, and what happens when it is trained on the wrong model?**
 
+**Main finding.** A 20-network hedge reduced average tail loss by 0.66% against a fixed-width jump hedge in the registered test. Neither of two independently trained ensembles showed a clear advantage against an adaptive four-parameter rule in a separate exploratory test. Brazilian option quotes also showed no clear neural advantage. [Results](#new-study--mean-loss-in-the-worst-5)
+
 A systematic study of hedging a short European call (and a call spread) under proportional transaction costs, Merton jumps
 and Heston stochastic volatility. It asks four questions a quant would ask of any neural hedger:
 
@@ -40,12 +42,20 @@ has them can run the same test locally (`--csv prices.csv`) or in the site, wher
 |---|---:|---:|---:|
 | Merton, 100,000 new paths · USD per call | Jump projection band 5.640 | 5.602 | +0.037 [+0.022, +0.052] |
 | 12 reused currencies · % of synthetic premium | Delta 236.10 | 218.36 | +17.75 [+13.86, +22.07] |
-| BOVA11 · BRL per unit | Delta 3.626 | 3.762 | −0.136 [−0.283, +0.030] |
-| BOVA11 · BRL per unit | WW 3.696 | 3.762 | −0.066 [−0.143, +0.035] |
+| BOVA11 · expiry | Delta 2.860 | 2.928 | -0.069 [-0.319, +0.078] |
+| BOVA11 · expiry | IV delta 2.914 | 2.928 | -0.015 [-0.346, +0.178] |
+| BOVA11 · expiry | WW 2.988 | 2.928 | +0.060 [-0.294, +0.433] |
+| BOVA11 · day 5 target | Delta 3.842 | 3.963 | -0.121 [-0.254, +0.038] |
+| BOVA11 · day 5 target | IV delta 3.809 | 3.963 | -0.154 [-0.305, -0.011] |
+| BOVA11 · day 5 target | WW 3.895 | 3.963 | -0.068 [-0.142, +0.039] |
 
 **Only the first row is confirmatory.** We registered the [protocol](https://github.com/kido-ops/deep-hedging-lab/commit/f9eb39d) before training. A variance-minimizing jump hedge with a 0.075-share half-width won among 18 candidates on separate tuning paths. The ensemble reduced CVaR by about 0.66% relative to that rule. Individual scores ranged from 5.559 to 5.662. Intervals hold the trained models fixed.
 
-**Execution matters.** The FX comparison uses 40 past-US fine-tunes, historical FX and synthetic options. A one-day delay reduced estimated savings to 11.10 points of the reference premium. Separately, the simulation ensemble was replayed on 2,167 overlapping BOVA11 option observations across 232 dates in 2024–25. With prior-close signals, Selic financing and bid/ask execution, its mean five-session P&L was −R$0.534 versus +R$0.027 at midpoints. Missing quotes excluded 473 candidates. These hypothetical fills do not establish achievable returns.
+**A stronger comparison, exploratory.** On 100,000 other jump paths the fixed band scored 5.6324, a four-parameter band fitted directly to CVaR scored 5.5908 and the two independently trained groups of 20 scored 5.5944 and 5.5957. Savings against the adaptive band were -0.004 [-0.022, +0.014] and -0.005 [-0.023, +0.013] dollars. These intervals resample paths with training held fixed. Two groups cannot establish reliability over repeated training.
+
+**Transfer test, 2024–25.** B3 values are reais per ETF unit. We applied the original 20 frozen simulation policies to 2,447 contract entries across 260 dates. At expiry all three savings intervals include zero. With a planned exit after five sessions the implied-volatility delta beat the network in an unadjusted exploratory comparison. Option and ETF spreads accounted for 69% of the network’s average tail loss on that horizon. Missing quotes delayed 71 exits. Hypothetical fills, a proxy for settlement and overlapping positions limit inference. [Sample rules, costs and assumptions](FOLLOWUP.md#b3-option-replay).
+
+**Currency replay.** The FX comparison uses 40 past-US fine-tunes, historical FX and synthetic options. A one-day delay reduced estimated savings to 11.10 points of the reference premium. The objective, training and comparator changed together.
 
 **The original outlier.** On 15 January 2015, two of the old networks sold everything in the worst CHF window. The third retained 0.699 units because of its wide band. The next day accounts for 2.88 extra reference premiums of loss in that window. [Daily trades](results/seed_trace.json) · [Full method, results and replication](FOLLOWUP.md) · [Interactive comparison](https://deep-hedging-lab.vercel.app/#tails) · [Tour](https://deep-hedging-lab.vercel.app/tour.html#tail)
 

@@ -34,3 +34,4 @@ jobs:
           cmp results/extensions.json site/data/extensions.json
           cmp results/distilled.json site/data/distilled.json
           for f in realdata advanced walkforward; do cmp results/$f.json site/data/$f.json; done
+          python scripts/check_followup.py

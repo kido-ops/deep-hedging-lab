@@ -39,7 +39,7 @@ nav.toc a:hover { color: var(--ink); }
 .ctl label, .ctl .lbl { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .ctl output { font: 500 13px var(--font-mono); color: var(--accent); }
 .ctl small { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.4; }
-input[type=range] { width: 100%; accent-color: var(--accent); }
+input[type=range] { margin-inline: 0; width: 100%; accent-color: var(--accent); }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { font: 500 13px var(--font-ui); padding: 8px 4px; background: transparent; color: var(--ink); border: 0; border-left: 1px solid var(--line); cursor: pointer; min-height: 36px; }
 .seg button:first-child { border-left: 0; }
@@ -337,3 +337,10 @@ article.note .hint { font: 14px/1.5 var(--font-fig); color: var(--muted); }
 details.q > summary h2 { margin: 0; }
 details.q > summary:hover h2 { color: var(--accent); }
 :is(section, article, details.q, .note h2, .note h3)[id], details.q :is(h2, h3) { scroll-margin-top: 20px; }
+
+@media (max-width: 600px) {
+  .ctl input[type=range], .heat-controls input[type=range] { min-height: 40px; }
+  .seg button, article.note .seg button, #map-kind button, .btn-sm { min-height: 44px; }
+  .ch-tip { max-width: min(100%, 300px); }
+  .ch-rows span, .ch-rows b { white-space: normal; overflow-wrap: anywhere; }
+}

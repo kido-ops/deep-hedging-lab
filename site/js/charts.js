@@ -191,6 +191,20 @@ function nearestIdx(xs, target) {
   return best;
 }
 
+// Touch pointers leave the canvas immediately after a tap. Keep the value readable.
+export function chartPointers(canvas, show, hide) {
+  let timer;
+  const inspect = (e) => {
+    clearTimeout(timer);
+    show(e);
+    if (e.pointerType === "touch") timer = setTimeout(hide, 3200);
+  };
+  canvas.addEventListener("pointermove", inspect);
+  canvas.addEventListener("pointerdown", inspect);
+  canvas.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") hide(); });
+  canvas.addEventListener("pointercancel", () => { clearTimeout(timer); hide(); });
+}
+
 function attachHover(canvas) {
   if (canvas._hoverBound) return;
   canvas._hoverBound = true;
@@ -254,9 +268,7 @@ function attachHover(canvas) {
     const top = Math.min(Math.max(off.y + my - th / 2, off.y), off.y + h - th);
     Object.assign(ov.tip.style, { left: left + "px", top: top + "px" });
   };
-  canvas.addEventListener("pointermove", move);
-  canvas.addEventListener("pointerdown", move);
-  canvas.addEventListener("pointerleave", () => canvas._ov && canvas._ov.hide());
+  chartPointers(canvas, move, () => canvas._ov && canvas._ov.hide());
 }
 
 const SHAPE = {

@@ -1,6 +1,6 @@
 // "What the network learned": the band as a function of moneyness and time to
 // expiry, evaluated live from the exported weights, next to Whalley-Wilmott.
-import { paperFrame, chartFont } from "./charts.js";
+import { paperFrame, chartFont, chartPointers } from "./charts.js";
 import { nnBand, wwWidth, bsDelta, N_STEPS, DT, STRIKE } from "./engine.js";
 
 const $ = (id) => document.getElementById(id);
@@ -86,7 +86,8 @@ function render() {
 
 function hover(canvas, grid, fmt) {
   const tip = $("hm-tip");
-  canvas.addEventListener("pointermove", (e) => {
+  chartPointers(canvas, (e) => {
+    tip._source = canvas;
     const G = canvas._geom; if (!G || !grids) return;
     const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     const i = Math.floor((x - G.m.l) / G.cw), j = Math.floor((y - G.m.t) / G.ch);
@@ -95,8 +96,7 @@ function hover(canvas, grid, fmt) {
     tip.innerHTML = `S/K ${MNY[j].toFixed(3)} · ${DAYS[i]} days left<br><b>${fmt(grids[grid][j][i])}</b>`;
     const pr = canvas.closest(".heat").getBoundingClientRect();
     tip.style.left = Math.min(e.clientX - pr.left + 12, pr.width - 170) + "px"; tip.style.top = e.clientY - pr.top + 12 + "px";
-  });
-  canvas.addEventListener("pointerleave", () => { tip.hidden = true; });
+  }, () => { if (tip._source === canvas) tip.hidden = true; });
 }
 
 export async function startLearned() {

@@ -57,7 +57,7 @@
 
   <section id="lab">
     <h2>Interactive lab</h2>
-    <p class="section-lede">A dealer sells one 30-day at-the-money call on a stock at 100 and hedges by trading the stock daily. Pick a market, a volatility and a transaction cost. Your browser simulates the paths and runs every hedger on the same ones. The blue dashed line is a second network that also watches the path's realised volatility: set the vol input to "stuck at 20%" and move the vol slider to see why that matters. The dotted teal line is a <a href="#fig-distill">six-number formula distilled from the network</a>. Hover any chart for exact values.</p>
+    <p class="section-lede">A dealer sells one 30-day at-the-money call on a stock at 100 and hedges by trading the stock daily. Pick a market, a volatility and a transaction cost. Your browser simulates the paths and runs every hedger on the same ones. The blue dashed line is a second network that also watches the path's realised volatility: set the vol input to "stuck at 20%" and move the vol slider to see why that matters. The dotted teal line is a <a href="#fig-distill">six-number formula distilled from the network</a>. Tap or hover over a chart for exact values.</p>
     <div class="lab">
       <div class="panel controls" aria-label="Simulation controls">
         <div class="ctl">
@@ -209,7 +209,7 @@
 
   <section id="learned">
     <h2>What the network learned</h2>
-    <p class="section-lede">The network never sees a formula. Below, its no-trade band is evaluated straight from the exported weights across moneyness (vertical) and time to expiry (horizontal), next to the Whalley-Wilmott band for the same inputs. Hover a cell for its value.</p>
+    <p class="section-lede">The network never sees a formula. Below, its no-trade band is evaluated straight from the exported weights across moneyness (vertical) and time to expiry (horizontal), next to the Whalley-Wilmott band for the same inputs. Tap or hover over a cell for its value.</p>
     <div class="panel heat">
       <div class="heat-controls">
         <div class="seg" id="hm-model" role="group" aria-label="Network">

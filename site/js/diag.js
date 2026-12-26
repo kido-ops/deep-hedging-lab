@@ -28,7 +28,7 @@ export function renderDiag(host, G) {
     <div><p class="chart-title">(b) Saving by bootstrap block length</p><canvas id="dg-block"></canvas></div></div><div class="legend" id="dg-leg1"></div>
     <figcaption>(a) Chance that the walk-forward test finds a true saving of a given size, two-sided 5% test, normal approximation. Vertical line: the saving measured on simulated markets, ${pp(sim)}% of the premium.
     (b) The same estimate with 95% intervals that treat ever longer stretches of history as one observation. With blocks of 250 or 500 windows few blocks are left, so those intervals are rough.</figcaption></figure>
-  <p><strong>Size of the test.</strong> To be found four times out of five, a saving must reach ${mk.map((m) => `${pp(M[m].power.mde80, 0)}% of the premium on ${NAMES[m]}`).join(" and ")}. The simulated one would be found
+  <p><strong>Approximate sensitivity.</strong> These are single-test normal approximations at 5%, conditional on the fitted networks and observed standard errors. They omit Holm adjustment. To be found four times out of five, a saving must reach ${mk.map((m) => `${pp(M[m].power.mde80, 0)}% of the premium on ${NAMES[m]}`).join(" and ")}. The simulated one would be found
   ${mk.map((m) => `${Math.round(100 * M[m].power.at_sim)}%`).join(" and ")} of the time. So “not significant” is not “no edge”. What the data do say: the 95% interval
   ${mk.map((m) => `${upper(m) < sim ? "excludes" : "still allows"} a saving as large as the simulated one on ${NAMES[m]} (upper end ${pp(upper(m))}%)`).join(", and ")}.</p>
   <p><strong>Why the overlap matters.</strong> Windows that start on neighbouring days share almost all their prices. ${(() => { const one = mk.map((m) => [m, flip(M[m].blocks.find((b) => b.block === 1).d)]).filter(([, s]) => s.lo > 0 || s.hi < 0);
@@ -40,9 +40,9 @@ export function renderDiag(host, G) {
   saves ${ci(flip(T("us", "flat_vs_hist").d))} against the original on US stocks: ${verdict(T("us", "flat_vs_hist"), "a significant improvement", "significantly worse", "no difference we can detect")}.
   On dollar/real, a check outside the three planned tests, it saves ${ci(flip(T("brl", "flat_vs_hist").d))}.</p>
   <div class="scroll"><table id="dg-t"></table></div>
-  <p class="hint">Price in % of the premium at ${Math.round(1e4 * G.cost)} bp; lower is better, bold is the lowest. “Not ruled out”: member of the 90% model confidence set (Hansen, Lunde and Nason, 2011), the hedgers that cannot be told apart from the best one.</p>
+  <p class="hint">Price in % of the premium at ${Math.round(1e4 * G.cost)} bp; lower is better, bold is the lowest. “Not ruled out”: member of the 90% model confidence set based on seed-averaged exponential losses before taking logs (Hansen, Lunde and Nason, 2011), the hedgers that cannot be told apart from the best one.</p>
 
-  <figure><p class="chart-title">Saved against the best classical hedger, by kind of month, in % of the premium</p>
+  <figure><p class="chart-title">Saved against the selected rule, by kind of month, in % of the premium</p>
     <div class="forest" role="table" aria-label="Savings by market regime">${mk.flatMap((m) => rowsOf(m).map((r, i) => `<div class="fr sub ${r.s.lo > 0 || r.s.hi < 0 ? "hit" : ""}" role="row"><span class="fl" role="cell">${i === 0 ? `<b>${cap(NAMES[m])}</b><br>` : ""}${r.l}<small>${r.n.toLocaleString("en-US")} windows</small></span>
       <span class="ft" aria-hidden="true"><i class="z" style="left:${X(0)}%"></i><i class="b" style="left:${X(r.s.lo)}%;width:${X(r.s.hi) - X(r.s.lo)}%"></i><i class="d" style="left:${X(r.s.v)}%"></i></span><span class="fv" role="cell">${ci(r.s)}</span></div>`)).join("")}</div>
     <figcaption>Right of the line, the network is cheaper. Filled dot: the 95% interval excludes zero, before any correction for looking at eight groups. Whether a month rose or fell is known only afterwards, so this describes; it is not a trading rule.</figcaption></figure>
@@ -52,9 +52,9 @@ export function renderDiag(host, G) {
     <figcaption>What the network does differently on the windows it was tested on: shares held minus Black-Scholes delta, in hundredths of a share. Rows: how far the price is from the strike, in standard deviations of what is left to run.
     Orange: holds less than delta; teal: more. Blank: fewer than 200 window-days. Average over all days: ${mk.map((m) => `${pp(M[m].gap.mean)} (${NAMES[m]})`).join(", ")}.</figcaption></figure>
 
-  <p><strong>Where it stops hedging.</strong> Far above the strike the network holds more than one share per option sold, which no hedge of a call needs: it is a bet that the price keeps rising. It happens on
-  ${mk.map((m) => `${pp(M[m].capped.over)}% of the days on ${NAMES[m]}`).join(" and ")} (at most ${mk.map((m) => num(M[m].capped.max, 2)).join(" and ")} shares). Limiting the same networks to between 0 and 1 share
-  saves ${mk.map((m) => `${ci(flip(T2(m, "hist_cap_vs_hist").d))} on ${NAMES[m]}`).join(" and ")}. The network trained on simulations alone barely changes under the limit, so the habit was picked up from the real past data. Against the best classical hedger, the limited network saves
+  <p><strong>Directional exposure.</strong> Far above the strike the network holds more than 1.01 shares per option sold, adding exposure to price increases. It happens on
+  ${mk.map((m) => `${pp(M[m].capped.over)}% of window-days on ${NAMES[m]}`).join(" and ")} (at most ${mk.map((m) => num(M[m].capped.max, 2)).join(" and ")} shares). Limiting the same networks to between 0 and 1 share
+  saves ${mk.map((m) => `${ci(flip(T2(m, "hist_cap_vs_hist").d))} on ${NAMES[m]}`).join(" and ")}. The network trained on simulations alone barely changes under the limit, so the habit was picked up from the real past data. Against the selected rule, the limited network saves
   ${mk.map((m) => `${ci(flip(T2(m, "hist_cap_vs_classical").d))} (${NAMES[m]})`).join(" and ")}. This check was added after seeing the table above, so it is a lead, not evidence; the <a href="#fig-currencies">twelve currencies</a> are the test.</p>
 
   <figure class="wide"><div class="fig3" id="dg-tr">${G.traces.map((t, j) => `<div><p class="chart-title">(${"abc"[j]}) ${t.name}</p>${["spot", "units", "pl"].map((k) => `<canvas data-t="${j}" data-k="${k}"></canvas>`).join("")}</div>`).join("")}</div>

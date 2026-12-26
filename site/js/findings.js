@@ -13,10 +13,10 @@ export function FINDINGS(D, { f, saved, ciTxt, MODEL }) {
   const share = (r, k) => Math.round(100 * D.recovered(r, k));
   const out = {};
 
-  out["fig-price"] = { line: `Yes, on the markets it was trained for: cheaper than every classical hedger at once in ${beatsAll} of ${cells.length} settings.`, text: `<p>With costs, it is significantly cheaper than BS delta, Leland, textbook <em>and</em> tuned Whalley-Wilmott at once in ${beatsAll} of ${cells.length}
+  out["fig-price"] = { line: `Lower estimated risk than all four reference rules in ${beatsAll} of ${cells.length} settings.`, text: `<p>With costs, it is significantly cheaper than BS delta, Leland, textbook <em>and</em> tuned Whalley-Wilmott at once in ${beatsAll} of ${cells.length}
   (model, cost) cells, after Holm correction. At 10 bp it saves ${pct(g10.hedgers.ww.price, g10.hedgers.nn.price).toFixed(1)}% of WW's price under GBM,
   ${pct(h10.hedgers.ww.price, h10.hedgers.nn.price).toFixed(1)}% under Heston and ${pct(m10.hedgers.ww.price, m10.hedgers.nn.price).toFixed(0)}% under jumps,
-  where CVaR 95 falls by ${pct(m10.hedgers.ww.cvar95, m10.hedgers.nn.cvar95).toFixed(0)}%. Without costs under GBM it matches the delta hedge
+  where the 10 bp entropic comparison with WW fails Holm adjustment and CVaR 95 falls by ${pct(m10.hedgers.ww.cvar95, m10.hedgers.nn.cvar95).toFixed(0)}%. Without costs under GBM it matches the delta hedge
   (${f(D.at("gbm", 0).hedgers.nn.price, 3)} vs ${f(D.at("gbm", 0).hedgers.delta.price, 3)}), as theory says it should.</p>` };
 
   out["fig-dh"] = { line: `The no-trade band does much of the work: without it, the same network is worse in ${bandVsDh} of ${cells.length} settings.`, text: `<p>The plain deep hedger of Buehler et al. (2019), with the same features, size and training budget but outputting the position directly,
@@ -33,7 +33,7 @@ export function FINDINGS(D, { f, saved, ciTxt, MODEL }) {
 
   const regMean = ["gbm", "heston", "merton"].map((m) => share(D.at(m, 0.001), "distilled_reg"));
   const refMean = ["gbm", "heston", "merton"].map((m) => share(D.at(m, 0.001), "distilled"));
-  out["fig-distill"] = { line: `Mostly, yes: six numbers per market recover ${Math.min(...refMean)}–${Math.max(...refMean)}% of its edge.`, text: `<p>A two-line rule — each band edge is a power of the textbook WW width times an exponential in standardised moneyness — recovers
+  out["fig-distill"] = { line: `Mostly, yes: six numbers per market recover ${Math.min(...refMean)}–${Math.max(...refMean)}% of its estimated edge over textbook WW at 10 bp.`, text: `<p>A two-line rule — each band edge is a power of the textbook WW width times an exponential in standardised moneyness — recovers
   ${refMean.map((v, i) => `${v}% (${MODEL[["gbm", "heston", "merton"][i]]})`).join(", ")} of the network's edge over WW at 10 bp once its six
   coefficients are tuned on the hedging objective. A pure regression onto the network's band recovers ${regMean.join("%, ")}%: copying the shape
   is not enough, the edges must sit where the objective wants them.</p>` };

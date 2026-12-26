@@ -1,4 +1,4 @@
-"""The exact optimal hedge under Black-Scholes dynamics with proportional costs.
+"""A finite-grid hedge benchmark under Black-Scholes dynamics with proportional costs.
 
 For a dealer with exponential utility (risk aversion a) the indifference price of the
 short call is rho(PL*) = (1/a) log E[exp(-a PL*)] under the best possible strategy,

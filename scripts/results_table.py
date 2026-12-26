@@ -152,7 +152,7 @@ if A:
     p = lambda h, k: f"{h[k]['price']:.3f}" if k in h else "–"  # noqa: E731
     pc = lambda x: "–" if x is None else f"{100 * x:.0f}%"  # noqa: E731
     print("## Harder questions\n")
-    print("### 1. Against the exact optimum (GBM, dynamic programming)\n")
+    print("### 1. Against the grid benchmark (GBM, dynamic programming)\n")
     table(["Cost (bp)", "WW", "WW tuned", "Two-line rule", "Net (3 seeds)", "Net (10 seeds)", "Optimum (MC)", "Optimum (grid)", "Net's share of possible gain", "WW tuned's share"],
           [[round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("ww", "ww_tuned", "distilled", "nn", "nn_10", "optimal")], f"{r['grid_price']:.3f}",
             pc(r["capture"].get("nn")), pc(r["capture"].get("ww_tuned"))] for r in A["optimum"]["rows"]])

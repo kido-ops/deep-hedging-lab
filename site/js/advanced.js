@@ -42,13 +42,13 @@ export function renderAdvanced(host, A) {
   const cap = main.capture.nn, cap10 = many ? main.capture.nn_10 : null;
   host.innerHTML = `
   <p>The main study asks whether the network beats the classical formulas. These ask harder questions. Each one opens to its method, tables and
-  charts; the line under the title is the answer. Same paths for every hedger, seed means, paired bootstrap intervals, Holm-corrected within each
+  charts; the line under the title is the answer. Same paths for every hedger, seed means, marginal paired bootstrap intervals, p-values Holm-corrected within each
   table; ${A.config.n_paths.toLocaleString("en-US")} paths per setting.</p>
   <p><button class="btn btn-sm" id="adv-all" aria-pressed="false">Open all</button></p>
 
-  <h3 id="adv-optimum">1. How close to the best possible hedge?</h3>
-  <p>Under Black-Scholes dynamics the best possible strategy is computable: exponential utility makes the problem separate from wealth, and dynamic
-  programming on a (price, position) grid gives the exact optimal no-trade band and price (Hodges and Neuberger 1989, solved numerically as in
+  <h3 id="adv-optimum">1. How close to the grid benchmark?</h3>
+  <p>Under Black-Scholes dynamics we approximate the optimal strategy: exponential utility makes the problem separate from wealth, and dynamic
+  programming on a (price, position) grid gives the grid-optimal no-trade band and price (Hodges and Neuberger 1989, solved numerically as in
   Clewlow and Hodges 1997). The grid price and a Monte Carlo replay of the optimal band on the evaluation paths agree to the third decimal.
   That turns "beats the formula" into a share: of the improvement over Whalley-Wilmott that is possible at all, how much does each hedger get?</p>
   <p class="callout">At ${bp(main.cost)} the network captures <strong>${pct(cap)}</strong> of the possible improvement over Whalley-Wilmott${cap10 != null ? ` (${pct(cap10)} averaging ten seeds)` : ""};
@@ -56,7 +56,7 @@ export function renderAdvanced(host, A) {
   <figure>
     <div class="seg" id="ab-day" role="group" aria-label="Days to expiry">${O.bands.map((b, i) => `<button data-v="${i}" aria-pressed="${i === 1}">${b.days_left} days left</button>`).join("")}</div>
     <canvas id="ab-fig"></canvas><div class="legend" id="ab-leg"></div>
-    <figcaption>No-trade bands at ${bp(A.config.main_cost)}, drawn relative to the Black-Scholes delta (0 = delta). Shaded: the exact optimal band.
+    <figcaption>No-trade bands at ${bp(A.config.main_cost)}, drawn relative to the Black-Scholes delta (0 = delta). Shaded: the grid-optimal band.
     The network was never shown it.</figcaption>
   </figure>
   <div class="scroll"><table id="ta-opt"></table></div>
@@ -126,7 +126,7 @@ export function renderAdvanced(host, A) {
   <div class="scroll"><table id="ta-sym"></table></div>
   <p class="hint" id="ta-sym-note"></p>` : ""}
   ${A.heston_optimum && A.heston_optimum.rows?.length ? `
-  <h3 id="adv-hopt">11. The best possible hedge when volatility moves</h3>
+  <h3 id="adv-hopt">11. The grid benchmark when volatility moves</h3>
   <p>Question 1 measured the gap to perfection in the calm market only. Under Heston the optimum can also be computed, by the same
   dynamic programming with the variance as a second state (a grid of 601 prices × 41 variances × 241 positions, two-dimensional
   Gauss-Hermite expectations). This optimum <em>observes the variance</em>, as the Kallsen–Muhle-Karbe band does, so up to discretisation error no hedger should

@@ -19,7 +19,7 @@ const DEF = {
   delta: ["Delta", "The textbook number of shares to hold: how much the option's value moves per $1 move in the stock. Between 0 and 1."],
   cost: ["Transaction cost", "Every share bought or sold loses a small fraction of its price to spreads and fees. Here 0.2% of each trade."],
   band: ["No-trade band", "A range around delta. Inside it you do nothing; you only trade when your position leaves the range, and only back to its edge."],
-  price: ["Price", "The premium you would need to charge to be comfortable selling the option, given your costs and your risk. Lower means a better hedger."],
+  price: ["Price", "A score combining trading costs and losses. Very large losses count heavily. It is estimated from a sample, not a market quote."],
   network: ["Neural network", "A small model (3 layers of 32 units) that outputs the two edges of the band, trained on millions of simulated paths to make the price as low as possible."],
   tour: ["Like this", "Hover, focus or tap a dotted word to see what it means. The definitions stay out of the way otherwise."],
   frontier: ["Trade-off curve", "Every width of the classic band gives one mix of costs and risk. Joining them traces a curve."],
@@ -28,7 +28,7 @@ const term = (key, text) => `<button type="button" class="term" data-def="${key}
 
 // ---------- the story path ----------
 const STORY = { model: "gbm", vol: 0.2, cost: 0.002 };
-let story = null, R = null, W = null, nets = null, A = null;
+let L = null, story = null, R = null, W = null, nets = null, A = null;
 const NAMES = { delta: "Daily delta", ww: "Classic band", nn: "Neural band" };
 
 function pickSeed() {
@@ -75,17 +75,23 @@ const savedPct = (row, b = "ww") => {
 const recovered = (row, k) => row.hedgers[k] ? (row.hedgers.ww.price - row.hedgers[k].price) / (row.hedgers.ww.price - row.hedgers.nn.price) : NaN;
 const MS = ["gbm", "heston", "merton"];
 
-// the frontier (10 bp) where the network sits furthest below the classic curve, relative to its risk
+// the frontier (10 bp) in the fixed GBM example
 function frontierGap(F) {
   const nn = F.points.find((p) => p.name === "nn"), ww = F.points.filter((p) => p.name === "ww");
   for (let i = 1; i < ww.length; i++) {
     const a = ww[i - 1], b = ww[i];
     if ((a.cost_paid - nn.cost_paid) * (b.cost_paid - nn.cost_paid) <= 0 && a.cost_paid !== b.cost_paid)
-      return (a.he_std + (b.he_std - a.he_std) * (nn.cost_paid - a.cost_paid) / (b.cost_paid - a.cost_paid) - nn.he_std) / nn.he_std;
+      {
+      const ref = a.he_std + (b.he_std - a.he_std) * (nn.cost_paid - a.cost_paid) / (b.cost_paid - a.cost_paid);
+      return (ref - nn.he_std) / ref;
+    }
   }
   return 0;
 }
-const bestFrontier = () => R.frontier.filter((f) => Math.abs(f.cost - 0.001) < 1e-9).map((F) => ({ F, gap: frontierGap(F) })).sort((a, b) => b.gap - a.gap)[0];
+const exampleFrontier = () => {
+  const F = R.frontier.find((f) => f.model === "gbm" && Math.abs(f.cost - 0.001) < 1e-9);
+  return { F, gap: frontierGap(F) };
+};
 const worstRegret = (t) => Math.max(...MS.map((e) => cx(t, e).nn.price - cx(t, e).oracle_price));
 const safest = () => ["gbm", "heston", "merton", "mixture"].sort((a, b) => worstRegret(a) - worstRegret(b))[0];
 
@@ -123,31 +129,31 @@ const SLIDES = [
       return k === 3 ? "Cheaper than the classic band in every market." : k === 0 ? "No clear win over the classic band." : `Cheaper than the classic band in ${k} of 3 markets.`;
     },
     body: () => `<p>One path proves nothing. So every hedger runs on the same 100,000 simulated paths in three kinds of market, at a 10 bp cost.</p>
-      <p>The score is the ${term("price", "price")} each one would have to charge to sell the option. Lower is better.</p>`,
+      <p>The score is a ${term("price", "risk score")} that gives extra weight to big losses. A 10 bp fee means 10 cents per $100 traded. Lower is better.</p>`,
     take: () => {
       const n = R.in_model.filter((r) => r.cost > 0).length;
       const wins = R.in_model.filter((r) => r.cost > 0 && ["ww", "delta", "leland", "ww_tuned"].every((b) => r.tests[`nn_vs_${b}`].sig === -1)).length;
-      return `Across ${n} market and cost settings, it beats every classical hedger at once in ${wins}, after correcting for multiple comparisons.`;
+      return `Across ${n} market and cost settings, it beats delta, Leland and both classic bands together in ${wins}, after correcting for multiple comparisons.`;
     },
     visual: "results",
   },
   {
-    id: "why", chap: "Why it wins", title: "A better trade-off, not just a better setting.",
-    body: () => `<p>Narrow bands pay more in costs; wide bands carry more risk. Every width of the classic band lies on one ${term("frontier", "curve")}.</p>
-      <p>Landing <em>below</em> that curve means less risk for the same costs, which no width of the classic band can buy.</p>`,
+    id: "why", chap: "Costs and risk", title: "What do you get for the same trading cost?",
+    body: () => `<p>Narrow bands pay more in costs; wide bands carry more risk. The widths we tried trace a ${term("frontier", "curve")}.</p>
+      <p>Landing <em>below</em> that curve means less risk for the same costs, relative to the tested widths.</p>`,
     take: () => {
-      const { F, gap } = bestFrontier();
-      return gap > 0.002 ? `With ${MARKET[F.model].toLowerCase()}, the network sits ${pct(gap, 1)} below the curve.`
-        : "The network sits on the curve: its edge is choosing the right width for each situation, not a new trade-off.";
+      const { F, gap } = exampleFrontier();
+      return gap > 0.002 ? `In this example with ${MARKET[F.model].toLowerCase()}, the network sits ${pct(gap, 1)} below the curve.`
+        : "This calm-market example shows no clear improvement below the tested curve.";
     },
     visual: "frontier",
   },
   {
-    id: "optimum", chap: "How close to perfect?", when: () => !!(A && A.optimum),
-    title: () => { const c = optRow().capture.nn; return c >= 0.9 ? "Almost exactly the best possible hedge." : c >= 0.6 ? "Most of the way to the best possible hedge." : "Better than the formula, far from perfect."; },
-    body: () => `<p>In the calm market the truly best strategy can be computed exactly, by brute force over every price and every position. Nobody showed it to the network.</p>
-      <p>The shaded area is that best possible band. The green lines are the band the network learned on its own.</p>`,
-    take: () => { const r = optRow(); return `Of everything that can be gained over the classic band, the network gets ${pct(r.capture.nn)}; the tuned formula gets ${pct(r.capture.ww_tuned)}.`; },
+    id: "optimum", chap: "How close to the benchmark?", when: () => !!(A && A.optimum),
+    title: () => { const c = optRow().capture.nn; return c >= 0.9 ? "Close to the grid benchmark." : c >= 0.6 ? "Most of the way to the grid benchmark." : "Better than the formula, far from perfect."; },
+    body: () => `<p>In the calm market we compare many possible prices and positions on a finite grid. The result is an approximation. Nobody showed it to the network.</p>
+      <p>The shaded area is the grid benchmark. The green lines are the band the network learned on its own.</p>`,
+    take: () => { const r = optRow(); return `Of the estimated gap between the classic band and the grid policy, the network gets ${pct(r.capture.nn)}; the tuned formula gets ${pct(r.capture.ww_tuned)}.`; },
     visual: "optimum",
   },
   {
@@ -157,7 +163,7 @@ const SLIDES = [
     take: () => {
       const own = MS.map((m) => recovered(at(m, 0.001), "distilled")), common = MS.map((m) => recovered(at(m, 0.001), "distilled_common"));
       const lo = Math.min(...own), hi = Math.max(...own);
-      const head = lo >= 0.5 ? `Six numbers per market keep ${pct(lo)}–${pct(hi)} of the advantage.` : `Six numbers capture the network well in some markets (up to ${pct(hi)}), not all.`;
+      const head = lo >= 0.5 ? `Six numbers per market keep ${pct(lo)}–${pct(hi)} of the estimated gain over the textbook band at 10 bp.` : `Six numbers capture the network well in some markets (up to ${pct(hi)}), not all.`;
       if (!common.every(Number.isFinite)) return head;
       const cl = Math.min(...common);
       return head + (cl >= 0.5 ? ` Even one shared rule keeps at least ${pct(cl)}.` : " One shared rule is not enough: each market needs its own numbers.");
@@ -173,14 +179,17 @@ const SLIDES = [
   },
   {
     id: "real", chap: "Out of sample", title: "Then we tried real markets.", when: () => !!(W && W.rows),
-    body: () => `<p>So far, every market was simulated. Now the network trains on real US returns too, always from before the years it is tested on, and faces the best classical hedger chosen the same way.</p>
-      <p>${[wRow("us"), wRow("brl")].every((r) => r.tests.hist_vs_classical.sig === 0) ? "The clear win in simulation does not carry over: on US stocks and on dollar/real, the gap is within noise." : "The result on real markets differs from the simulated one."}</p>`,
-    take: () => "A strategy that wins in the simulator still has to prove itself outside it. This one has not.",
+    body: () => `<p>So far, every market was simulated. Now the network trains on real US returns too, always from before the years it is tested on, and faces a rule selected on the same past.</p>
+      <p>${[wRow("us"), wRow("brl")].every((r) => r.tests.hist_vs_classical.sig === 0) ? "On US stocks and dollar/real the intervals include zero. The size of any advantage remains uncertain." : "The result on real markets differs from the simulated one."}</p>`,
+    take: () => {
+      const d = L?.pooled.find(r => r.cost === L.cost)?.tests.limit_vs_classical.d;
+      return d ? `A separate test limited holdings to 0–1 share. On 12 new currencies the estimated saving was ${pct(-d[0],1)} of a model premium (95% interval ${pct(-d[2],1)} to ${pct(-d[1],1)}). Both gains and losses remain plausible.` : "No reliable historical advantage.";
+    },
     visual: "real",
   },
   {
     id: "you", chap: "Your turn", title: "Now try to beat it yourself.",
-    body: () => `<p>Everything in this tour runs live in your browser: the simulator, the hedgers and the trained networks.</p>`,
+    body: () => `<p>Try the simulator and trained networks in your browser. The study tables and intervals were computed offline.</p>`,
     visual: "cta",
   },
 ];
@@ -382,7 +391,7 @@ function resultsVisual(vis) {
 
 function frontierVisual(vis) {
   const C = { ww: css("--ww"), nn: css("--nn") };
-  const { F } = bestFrontier();
+  const { F } = exampleFrontier();
   const ww = F.points.filter((p) => p.name === "ww"), nn = F.points.find((p) => p.name === "nn");
   const inFrame = [...ww.filter((p) => p.k <= 1.4), nn], ys = inFrame.map((p) => p.he_std), xs = ww.map((p) => p.cost_paid);
   const pad = (Math.max(...ys) - Math.min(...ys)) * 0.14;
@@ -409,7 +418,7 @@ function optimumVisual(vis) {
   const S = B.x.map((x) => 100 * Math.exp(x)), rel = (k) => B[k].map((v, j) => v - B.delta[j]);
   const C = { ink: css("--ink"), nn: css("--nn"), ww: css("--ww") };
   vis.innerHTML = `<div class="t-fig-h"><b>No-trade band, 15 days before expiry</b><span>shares held minus delta</span></div><canvas id="t-opt"></canvas>
-    <div class="t-cap"><span>Calm (GBM) market · 10 bp cost · shaded: the exact optimum, computed by dynamic programming</span></div>`;
+    <div class="t-cap"><span>Calm (GBM) market · 10 bp cost · shaded: the grid benchmark, computed by dynamic programming</span></div>`;
   const series = [{ x: S, y: rel("ww_lo"), color: C.ww, width: 1.6, dash: [5, 4], label: "Classic band" }, { x: S, y: rel("ww_hi"), color: C.ww, width: 1.6, dash: [5, 4] }];
   if (B.nn_lo) series.push({ x: S, y: rel("nn_hi"), color: C.nn, width: 2.6, label: "Neural network" }, { x: S, y: rel("nn_lo"), color: C.nn, width: 2.6 });
   drawChart($("t-opt"), {
@@ -419,7 +428,7 @@ function optimumVisual(vis) {
     overlay: (ctx, { X, Y, fs }) => {
       const j = Math.round(S.length * 0.18), y = (B.opt_hi[j] - B.delta[j] + B.opt_lo[j] - B.delta[j]) / 2;
       ctx.font = `600 ${fs}px ${css("--font-ui")}`; ctx.fillStyle = C.ink; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      ctx.fillText("best possible", X(S[j]), Y(y));
+      ctx.fillText("grid benchmark", X(S[j]), Y(y));
     },
   });
 }
@@ -462,12 +471,12 @@ function breaksVisual(vis) {
 function wRow(m) { return W.rows.find((r) => r.market === m && r.sample === "all" && r.cost === W.main_cost); }
 function realVisual(vis) {
   const c = W.control.find((x) => x.cost === W.main_cost), P = (m) => [wRow(m).hedgers.classical.price, wRow(m).hedgers.hist.price];
-  const sets = [["Simulated markets: the network wins", [c.classical, c.wide]], [`US stocks, 1950–${wRow("us") && W.meta.us.last.slice(0, 4)}: no clear winner`, P("us")], [`Dollar/real, 2000–${W.meta.brl.last.slice(0, 4)}: no clear winner`, P("brl")]];
+  const sets = [["Simulation · original network", [c.classical, c.wide]], [`US stocks, 1950–${wRow("us") && W.meta.us.last.slice(0, 4)}: no clear winner`, P("us")], [`Dollar/real, 2000–${W.meta.brl.last.slice(0, 4)}: no clear winner`, P("brl")]];
   const verdict = (m, t) => (wRow(m).tests.hist_vs_classical.sig === 0 ? t : t.replace("no clear winner", wRow(m).tests.hist_vs_classical.sig < 0 ? "the network wins" : "the network loses"));
   sets[1][0] = verdict("us", sets[1][0]); sets[2][0] = verdict("brl", sets[2][0]);
   const hi = Math.max(...sets.flatMap(([, v]) => v));
-  vis.innerHTML = `<div class="t-fig-h"><b>What the dealer must charge, in % of the option's Black-Scholes price · lower is better</b></div>` + sets.map(([t, v], i) => `<div class="t-fig-h" style="margin-top:${i ? 18 : 10}px">${t}</div>`
-    + v.map((x, k) => `<div class="t-hbar"><span>${k ? "Neural band" : "Best classical hedger"}</span><span class="bar"><span class="${k ? "nn" : ""}" style="width:${(100 * x) / hi}%"></span></span><span class="pc">${Math.round(100 * x)}%</span></div>`).join("")).join("")
+  vis.innerHTML = `<div class="t-fig-h"><b>Estimated risk as % of a model premium · lower is better</b></div>` + sets.map(([t, v], i) => `<div class="t-fig-h" style="margin-top:${i ? 18 : 10}px">${t}</div>`
+    + v.map((x, k) => `<div class="t-hbar"><span>${k ? "Neural band" : "Selected rule"}</span><span class="bar"><span class="${k ? "nn" : ""}" style="width:${(100 * x) / hi}%"></span></span><span class="pc">${Math.round(100 * x)}%</span></div>`).join("")).join("")
     + `<div class="t-cap"><span>Bars start at zero · 10 bp cost · Data: Kenneth R. French Data Library, © Fama and French (aggregates only); Federal Reserve H.10</span></div>`;
 }
 
@@ -542,7 +551,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json")]);
+  [R, nets, W, A, L] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json")]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   bindNav();

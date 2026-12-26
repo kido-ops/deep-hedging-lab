@@ -183,7 +183,7 @@ Data: Kenneth R. French Data Library, copyright Eugene F. Fama and Kenneth R. Fr
 
 ## Harder questions
 
-### 1. Against the exact optimum (GBM, dynamic programming)
+### 1. Against the grid benchmark (GBM, dynamic programming)
 
 | Cost (bp) | WW | WW tuned | Two-line rule | Net (3 seeds) | Net (10 seeds) | Optimum (MC) | Optimum (grid) | Net's share of possible gain | WW tuned's share |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|

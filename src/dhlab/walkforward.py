@@ -128,7 +128,11 @@ def h10(code: str = "bz") -> tuple[list[str], torch.Tensor]:
     """(dates, rates since 2000) from the Federal Reserve's H.10 history page of one currency; the default is reais per dollar."""
     req = urllib.request.Request(H10.format(code), headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=60) as resp:
-        text = re.sub(r"<[^>]+>", " ", resp.read().decode("latin1"))
+        return parse_h10(resp.read().decode("latin1"))
+
+
+def parse_h10(html: str) -> tuple[list[str], torch.Tensor]:
+    text = re.sub(r"<[^>]+>", " ", html)
     rows = [(datetime.datetime.strptime(d.title(), "%d-%b-%y").date().isoformat(), float(v)) for d, v in re.findall(r"(\d{1,2}-[A-Za-z]{3}-\d{2})\s+(\d+\.\d+)", text)]
     rows.sort()
     return [d for d, _ in rows], torch.tensor([v for _, v in rows], dtype=torch.float64)

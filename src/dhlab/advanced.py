@@ -4,8 +4,8 @@ Same conventions as study.py: fresh evaluation paths, every hedger on the same p
 network numbers averaged over training seeds, paired percentile bootstrap intervals,
 Holm-adjusted tests within each table.
 
-1. optimum     - the exact optimal hedge (dhlab.optimal, Hodges-Neuberger solved on a grid
-                 as in Clewlow and Hodges 1997) under GBM: what share of the best possible
+1. optimum     - a grid-optimal hedge (dhlab.optimal, Hodges-Neuberger solved on a grid
+                 as in Clewlow and Hodges 1997) under GBM: what share of the grid benchmark
                  improvement over Whalley-Wilmott does the network capture?
 2. rough       - rough Bergomi (Bayer, Friz and Gatheral 2016), a market no network was trained on.
 3. digital     - a near-digital option, whose gamma explodes at the strike near expiry.
@@ -18,8 +18,8 @@ Holm-adjusted tests within each table.
                  or a GRU that reads the whole path. Does memory pay where the market is not Markov?
 9. ensemble    - the ten seeds played as one policy (average band edges) against each seed alone.
 10. symbolic   - a formula whose form was found by symbolic regression (dhlab.symbolic) against
-                 the fixed-form two-line rule, the network and the exact optimum.
-11. heston_optimum - the exact optimum under Heston (variance observed; dhlab.optimal.solve_heston)
+                 the fixed-form two-line rule, the network and the grid benchmark.
+11. heston_optimum - the grid benchmark under Heston (variance observed; dhlab.optimal.solve_heston)
                  against the networks that do and do not see the variance and the KMK band.
 12. path       - path-dependent claims (Asian, up-and-out; dhlab.pathdep): a network told the path
                  state, one without it, and a GRU that must rebuild it.
@@ -453,7 +453,7 @@ def symbolic(n_paths: int, n_boot: int) -> dict:
     return out
 
 
-# ---------------------------------------------------------------- 11. exact optimum under Heston
+# ---------------------------------------------------------------- 11. grid benchmark under Heston
 HESTON_OPT = RESULTS / "heston_optimum.npz"
 
 

@@ -16,8 +16,8 @@ and Heston stochastic volatility. It asks four questions a quant would ask of an
 - **Does it survive the wrong world?** Train under one model, hedge under another; a wrong vol quote; realised vol as an input, with a
   classical hedger given the same information so that information and learning can be told apart; and real markets: US stocks since 1926 and thirteen exchange rates since 2000.
 
-Every network result is a mean over three training seeds, with paired bootstrap CIs and Holm-corrected tests. The trained
-networks are exported as plain JSON weights to a static site where you can re-run the experiment live in your browser, play
+Main results average three fitted seeds. Intervals resample paths or dates conditional on those fits. Holm adjusts p-values within specified families. The trained
+networks are exported as plain JSON weights to a static site where you can run smaller simulations in your browser, play
 the hedger yourself, or take a two-minute guided tour written for readers with no finance background (`site/tour.html`).
 
 Built on **[pfhedge](https://github.com/pfnet-research/pfhedge)** (Preferred Networks, MIT), used as a dependency:
@@ -27,16 +27,24 @@ misspecification tests, statistics, the export path and the website. See [THIRD_
 
 The study's networks are trained on simulated data only; the walk-forward test (`dhlab.walkforward`) also fine-tunes networks on past
 real US returns. The real-data tests read the daily US market return from the
-[Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) into memory and writes only
+[Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) into memory and write only
 aggregate hedging statistics: the returns are not stored or redistributed. Exchange rates come from the Federal
 Reserve Board's [H.10 release](https://www.federalreserve.gov/releases/h10/hist/). S&P 500 data are licensed, so none are included; anyone who
 has them can run the same test locally (`--csv prices.csv`) or in the site, where the file stays in the browser.
+
+## Reading the results
+
+**Eight of twelve** positive-cost settings pass the reported Holm tests against all four rules (delta, Leland, textbook WW and tuned WW). Four are GBM, four Heston and none Merton. The estimates reuse paths across costs. This count is descriptive, not twelve independent trials.
+
+**What is measured.** The entropic score is a finite-sample loss, not a market quote. With a short call, holding less than one share before an unbounded lognormal final move can give infinite population exponential loss. Neither a finite grid nor a bootstrap resolves this. Read CVaR 95 (mean loss in the worst 5%) alongside the original score. Historical premiums are zero-rate Black–Scholes estimates from trailing volatility, not traded option prices.
+
+**Exploratory replay** of the 12 currencies reproduces both planned comparisons. Savings across individual seeds were +0.8%, +0.4% and −39.9% of the reference premium. Applying the cap only at execution recovered 19.6 points of the 21.4 observed. The extra benefit of retraining was 1.8 points [−0.3, 3.9]. [Audit, methods and reproduction](AUDIT.md).
 
 ## Results
 
 <!-- results:start -->
 Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths, means over three training seeds, paired bootstrap
-95% CIs, Holm-corrected. The full tables are in [results/results.md](results/results.md).
+95% marginal intervals. Only p-values receive Holm adjustment. The full tables are in [results/results.md](results/results.md).
 
 | At 10 bp, vol 20% | BS delta | WW | WW tuned | Deep hedger | Band net | Net saved vs tuned WW |
 |---|---:|---:|---:|---:|---:|---:|
@@ -44,13 +52,13 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
 | Heston | 3.165 | 3.130 | 3.110 | 3.069 | **3.062** | +0.048 [+0.043, +0.051] |
 | Merton | 7.232 | 6.374 | 6.158 | **3.735** | 3.788 | +2.370 [+0.904, +3.249] |
 
-- **Close to the best possible.** Under GBM, where the exact optimum can be computed by dynamic programming, the band network
-  takes 94–99% of the possible improvement over Whalley-Wilmott; WW with a tuned width takes 62–87%. Ten seeds played as one
+- **Comparison with a finite grid.** Under GBM, where the grid benchmark can be computed by dynamic programming, the band network
+  takes 94–99% of the improvement from Whalley-Wilmott to the grid policy; WW with a tuned width takes 62–87%. Ten seeds played as one
   ensemble take 97–100%. Under Heston, against an optimum that observes the variance, the network takes 78–85% without seeing it
   and 98–100% when it does; the KMK band, which sees it too, takes 20% at 5 bp and loses to WW at 30 bp.
-- **It is the architecture.** The no-transaction band beats a plain deep hedger with the same budget wherever costs matter, except
+- **Under this training budget.** The no-transaction band beats a plain deep hedger with the same budget wherever costs matter, except
   under jumps, where the plain hedger is slightly cheaper.
-- **Most of it fits in a formula.** A six-number closed-form band keeps 82–95% of the network's edge at 10 bp. Symbolic regression
+- **Most of it fits in a formula.** Six coefficients per market, refined on simulated hedging losses, recover an estimated 82–95% of the gain over textbook WW at 10 bp. Symbolic regression
   finds formulas that fit the network better (per market R² 0.77–0.91, against 0.48–0.77 for the two-line form), but after tuning the hand-chosen two-line form wins
   in 3 of 4 settings.
 - **The wrong world hurts, a mixed world helps.** Trained under the wrong model a network can lose to WW; trained on a mixture of
@@ -70,21 +78,20 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
   0.548 against 0.640 (textbook) and 0.563 (tuned) under GBM, and 0.677 against 0.810 and 0.753 under Heston. Under jumps it is 1.72 against 3.22 and 3.20, almost all of it on
   the ask: a dealer who owns the call has little to fear from a jump.
 - **On real markets, no reliable edge.** Networks trained on a wide simulated mix and then on real US returns from before each test
-  period, against the best classical hedger chosen on the same past (plan committed before the results). At 10 bp, in % of the option
+  period, against the classical rule chosen on the same past (plan committed before the results). At 10 bp, in % of the option
   premium, the network saves −7.8 [−21.9, 5.6] on US stocks 1950–2026 and 11.4 [−8.1, 21.7] on dollar/real 2000–2026, which it never
   trained on: neither is significant. It beats the classical choice in 1970–89 only (13.0 [9.2, 16.6]), where plain BS delta was cheaper than
-  both. On simulated markets the same scoring gives 15.4 [8.3, 23.4]. This is a second look at US history; dollar/real is the fresh test.
+  both. On simulated markets the simulation-only network under the same scoring gives 15.4 [8.3, 23.4]. This is a second look at US history; dollar/real is the fresh test.
 - **Why no reliable edge? Four checks** (`dhlab.diagnostics`, plan committed first; exploratory, because the result above was known).
-  *Power:* a true saving must reach 21% of the premium on US stocks and 27% on dollar/real to be found 80% of the time; the simulated 15.4 would be
+  *Single-test normal approximation before Holm, with the observed standard error:* a true saving must reach 21% of the premium on US stocks and 27% on dollar/real to be found 80% of the time; the simulated 15.4 would be
   found 53% and 35% of the time. *Overlap:* treating overlapping windows as independent would give a "clear" answer in both markets, in opposite
   directions; with blocks of 20 windows or more neither is. *Fixed fraction of delta* allowed to the classical hedger, and *training without the past average
   return*: no significant difference (Holm). The 90% model confidence set keeps all six hedgers in both markets.
-- **A lead, found afterwards.** The network fine-tuned on real data holds more than one share per call on 9–10% of days, which is a bet, not a hedge.
+- **A lead, found afterwards.** The network fine-tuned on real data holds more than 1.01 shares per call on 9–10% of window-days, adding directional exposure.
   Limiting it to [0, 1] saves 4.7 [−0.5, 10.4] on US stocks and 4.7 [2.0, 8.4] on dollar/real. Post hoc, so it was tested afresh:
-- **Held to one share, on twelve fresh currencies** (`dhlab.limits`, plan committed first). Networks retrained with the position kept in [0, 1], on the euro, yen, pound,
+- **Held to one share, on twelve fresh currencies** (`dhlab.limits`, plan committed first). Networks fine-tuned on past US returns with positions in [0, 1], evaluated on the euro, yen, pound,
   Swiss franc and eight others, 2000–2026 (80,508 windows, 10 bp, % of premium). Against the network without the limit it saves 21.4 [0.7, 33.3]: lower in 11 of 12 currencies, but p = 0.055 after the
-  planned Holm correction, just short. Against the best classical hedger it saves −12.9 [−33.0, 8.8]: no proven edge. Two days rule the price, the Swiss franc's of January
-  2015 and the pound's of June 2016; without the franc the two figures are 8.2 [0.5, 18.3] and 3.4 [−1.4, 10.2]. The test could only find savings of about 34% reliably.
+  planned Holm correction, just short. Against the classical rule it saves −12.9 [−33.0, 8.8]: no proven edge. Without the Swiss franc the two figures are 8.2 [0.5, 18.3] and 3.4 [−1.4, 10.2]. Estimated 80% sensitivity is 34.5% for a single normal test or 37.9% at the first Holm threshold. Both assume stable standard errors.
 - **The first real test, simulated training only: not proven.** On 6,828 windows of the US stock market (1928–2026, trailing vol within the training range) the
   mixture network is 0.70 cheaper than tuned WW at 10 bp, but the 95% interval is [−0.10, 0.89]: 30 windows, all from 1929–37, 1987 and
   2020, carry 84% of the weight in tuned WW's price. By CVaR 95 the two are level (0.05 worse, not significant), and since 1950 there is no saving.
@@ -147,7 +154,7 @@ uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so in
 
 ## Thirteen harder questions (`python -m dhlab.advanced` → results/advanced.json)
 
-1. **Exact optimum.** Under GBM the best possible hedge is computable: exponential utility separates the problem from wealth, and
+1. **Finite-grid benchmark.** Under GBM, exponential utility separates the problem from wealth, and
    dynamic programming over (log-moneyness, position) with Gauss-Hermite expectations gives the optimal no-trade band and price
    (Hodges–Neuberger, solved numerically as in Clewlow–Hodges 1997; `optimal.py`). The grid price agrees with a Monte Carlo replay
    of the band, and at zero cost the band collapses to the BS delta (both are tests). Reported: each hedger's share of the
@@ -163,12 +170,12 @@ uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so in
 6. **Adversarial training.** Each condition draws four perturbed markets and trains on the worst; compared with the
    average-case mixture on seven markets, including 3× the jumps, 2× the vol of vol and a 10-point vol shock.
 7. **Seeds.** Ten training seeds for GBM, Heston and the mixture: seed-to-seed spread and whether three are enough.
-8. **Ensemble.** The ten seeds played as one policy, with the band edges averaged, against each seed alone and the exact optimum.
+8. **Ensemble.** The ten seeds played as one policy, with the band edges averaged, against each seed alone and the grid benchmark.
 9. **Memory.** Networks trained on rough Bergomi itself: the usual band, the band with an EWMA of realised vol, and a band with a
    GRU that reads every daily return (`GRUBand`). Does memory pay where the market is not Markov?
 10. **Symbolic rule.** Genetic programming (gplearn) searches the *form* of the band formula on the same states the two-line rule
    is fitted to; its constants are then tuned on the hedging goal like the two-line rule's (`symbolic.py` → results/symbolic.json).
-11. **Optimum under Heston.** The exact optimum with the variance observed, by dynamic programming over (price, variance,
+11. **Optimum under Heston.** The grid benchmark with the variance observed, by dynamic programming over (price, variance,
    position) (`optimal.solve_heston`, cached in results/heston_optimum.npz by `scripts/solve_heston.py`), against the network,
    a network that sees the variance, and the KMK band.
 12. **Path-dependent claims.** An Asian call and an up-and-out call (`pathdep.py`): a network told the path state, the same one
@@ -188,7 +195,7 @@ src/dhlab/
   distill.py     fits and refines the two-line rule → results/distilled.json
   study.py       in-model grid (+KMK), frontier, cross-model matrix, wrong-vol sweep, objectives, sensitivity grid, horizons
                  → results/results.json
-  optimal.py     exact optimal band and price under GBM by dynamic programming
+  optimal.py     grid-optimal band and price under GBM by dynamic programming
   advanced.py    the thirteen harder questions → results/advanced.json
   symbolic.py    symbolic regression of the band (gplearn) → results/symbolic.json
   pathdep.py     Asian and up-and-out calls: analytic references, path-aware hedgers and networks
@@ -236,17 +243,17 @@ that the realised-vol, shifted-band, spread and distilled hedgers give the same 
 - Mostly one contract (30 days, daily); the horizon study covers 60 days and twice-daily rebalancing for GBM and Heston only.
   Proportional costs only, except in the fixed-cost study.
 - For a short call hedged with less than one share, the exact entropic risk is infinite under lognormal prices (the loss grows like the price, and its
-  exponential has no mean). Every finite number here, the exact optimum's grid included, comes from a finite sample or grid. At 20% vol over 30 days the
+  exponential has no mean). Every finite number here, including the benchmark, comes from a finite sample or grid. At 20% vol over 30 days the
   region that matters is far beyond any simulated path for the hedgers (not for an unhedged call, whose price is set by the largest paths), but it is one more reason to read CVaR too.
 - Under jumps the entropic risk is dominated by a few crash paths. Its intervals are wide and skewed, so read CVaR alongside it.
 - WW is an asymptotic result for small costs under GBM. At 30 bp it is outside the regime it was derived for (hence the tuned width).
 - The Heston parameters are published S&P 500 estimates, but nothing is fitted to option prices. The real-data tests use US stocks
   and thirteen exchange rates against the dollar (which move together), one vol quote (trailing realised vol, no implied vol) and overlapping windows of one history each, in which a few crashes weigh
   heavily on the entropic price. In the first test 70% of the windows are calmer than the 15–35% training range.
-- The exact optimum is computed only for GBM with known vol; elsewhere "optimal" is not available, only better or worse.
+- GBM and Heston benchmarks are numerical approximations on bounded grids.
   The variance swap is marked with the physical Heston dynamics (no variance risk premium) and costs are an assumption.
 - The browser lab matches the Python study statistically, not path for path (different RNG); the hedgers themselves match path by path.
-- The networks never see the Heston variance, while the KMK benchmark does, so KMK is given an information advantage.
+- The baseline networks do not see the Heston variance, while the KMK benchmark does, so KMK is given an information advantage.
   Its band uses the small-cost asymptotics and a v̄-frozen approximation of the delta's dynamics, not the exact Heston solution.
 
 ## References

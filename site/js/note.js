@@ -72,8 +72,7 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q, L) {
   <p>Every comparison runs all hedgers on the same ${n} fresh simulated paths, so differences are paired. Network results are the
   <strong>mean over three independently trained seeds</strong>. Brackets are 95% intervals from a paired percentile bootstrap of that seed mean
   (${R.config.n_boot.toLocaleString("en-US")} resamples). Each table or figure is one family of tests; p-values come from the bootstrap standard error, and a difference is called
-  significant only after a Holm (1979) correction for the number of tests in that family. The headline metric is the <em>indifference price</em>: the premium a dealer
-  with exponential utility (risk aversion 1) would need to sell the call, i.e. the entropic risk of the hedged P&amp;L. It counts the average loss,
+  significant only after a Holm (1979) correction for the number of tests in that family. We estimate entropic risk on a finite sample. With less than one share before a lognormal final move, a short call can have infinite population exponential loss. Interpret these scores alongside the mean loss in the worst 5% (CVaR 95). It counts the average loss,
   transaction costs and tail risk together. Lower is better. In the tables, bold is the best value in its row or group and a star (*) marks a difference that is significant after the correction.</p>
 
   <figure class="wide"><div class="scroll">${SCHEMA}</div>
@@ -229,14 +228,14 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q, L) {
 
   <h2 id="limits">Limitations</h2>
   <ul>
-    <li>Mostly one contract (30 days, daily); the horizon study covers 60 days and twice-daily rebalancing for GBM and Heston only. Proportional costs only.</li>
-    <li>The exact optimum exists only for GBM with a known vol; in the other markets there is no "best possible" to compare with, only better or worse.
+    <li>Mostly one contract (30 days, daily); the horizon study covers 60 days and twice-daily rebalancing for GBM and Heston only. Proportional costs except in the fixed-cost study.</li>
+    <li>Dynamic programming gives numerical benchmarks on finite grids under GBM and Heston. Grid size, quadrature and the range of prices matter.
     The variance swap is marked with the physical Heston dynamics (no variance risk premium), and its 5× cost rate is an assumption.</li>
     <li>For a short call hedged with less than one share, the exact entropic risk is infinite under lognormal prices: the loss grows with the price and its exponential has no mean. Every finite number here comes from a finite sample or grid; at 20% vol over 30 days the region that matters lies far beyond any simulated path, but it is one more reason to read CVaR too.</li>
     <li>Entropic risk under jumps is dominated by a few extreme paths. Its CIs are wide and skewed, so read CVaR alongside it.</li>
     <li>WW is an asymptotic small-cost result for exponential utility under GBM. At 30 bp it is well outside the regime it was derived for, which is why a tuned width is also reported.</li>
     <li>The Heston parameters are published S&amp;P 500 estimates, but nothing here is fitted to option prices. ${D.RD ? "The real-data tests cover US stocks and thirteen exchange rates against the dollar, which move together, with one vol quote (trailing realised vol, no implied vol) and overlapping windows of a single history each. The US results of the first test were known when the second was designed." : "The study is run on simulated data; the real-data test is optional and was not run for this build."}</li>
-    <li>The networks never see the Heston variance while the KMK band does, so KMK has an information advantage. Its band uses small-cost asymptotics and a frozen-v̄ approximation, not the exact Heston solution.</li>
+    <li>The baseline networks do not see the Heston variance while the KMK band does, so KMK has an information advantage. Its band uses small-cost asymptotics and a frozen-v̄ approximation, not the exact Heston solution.</li>
     <li>The browser lab uses a JavaScript port of pfhedge's samplers with a different RNG. Its numbers match the Python study statistically (tested), not path for path; the hedgers themselves match path by path.</li>
   </ul>
 
@@ -587,7 +586,7 @@ function tableHorizons(t, D) {
     }).join("") + `</tbody>`;
 }
 
-// The walk-forward test (dhlab.walkforward): networks trained for real markets against the best classical hedger chosen on the past.
+// The walk-forward test (dhlab.walkforward): networks trained for real markets against the selected classical rule chosen on the past.
 const pp = (x, d = 1) => f(100 * x, d);  // scores are fractions of the option premium, shown in percent
 function walkAnswer(W) {
   const s = (m) => saved(W.rows.find((r) => r.market === m && r.sample === "all" && r.cost === W.main_cost).tests.hist_vs_classical), us = s("us"), br = s("brl");
@@ -605,12 +604,12 @@ function renderWalk(host, W) {
   const lo = Math.min(...lines.map(([, s]) => s.lo)), hi = Math.max(...lines.map(([, s]) => s.hi)), X = (v) => (100 * (v - lo)) / (hi - lo);
   const good = folds.filter(([k]) => S(row("us", k)).good).map(([, l]) => l), bad = folds.filter(([k]) => S(row("us", k)).bad).map(([, l]) => l);
   host.innerHTML = `<p>Does the edge survive outside the simulator? To give the network a fair chance it was trained for real markets: first on simulated paths with
-  vol from 5% to 60%, then on real US returns, always from <em>before</em> the period it is tested on. Its rival is the best of BS delta and Whalley-Wilmott (any width, quoted or realised vol),
+  vol from 5% to 60%, then on real US returns, always from <em>before</em> the period it is tested on. Its rival is the best of BS delta and Whalley-Wilmott (seven widths, quoted or realised vol),
   also chosen on past data only. Results are measured as a share of the option's premium, so a calm month and a crash count on the same scale. The plan was written down and committed before any of these results existed.</p>
   <p class="callout"><strong>${!a.good && !b.good ? "The edge is clear in simulation and does not show up reliably on real markets." : "Part of the edge survives on real markets."}</strong>
   On simulated markets the network's price is lower by ${pp(sim.v)}% of the premium. On US stocks it is ${say(a)} from the classical choice (${a.v >= 0 ? "" : "nominally dearer, "}saving ${ci(a)}), and on
   dollar/real, a market it never trained on, ${b.good || b.bad ? "it is " : ""}${say(b)}${b.good || b.bad ? "" : " either"} (saving ${ci(b)}).</p>
-  <figure><p class="chart-title">Saved against the best classical hedger, in % of the premium, at ${bp(W.main_cost)} bp</p>
+  <figure><p class="chart-title">Saved against the selected classical rule, in % of the premium, at ${bp(W.main_cost)} bp</p>
     <div class="forest" role="table" aria-label="Savings with 95% intervals">${lines.map(([l, s, n, k]) => `<div class="fr ${k}" role="row"><span class="fl" role="cell">${l}<small>${n.toLocaleString("en-US")} ${k === "sim" ? "paths" : "windows"}</small></span>
       <span class="ft" aria-hidden="true"><i class="z" style="left:${X(0)}%"></i><i class="b" style="left:${X(s.lo)}%;width:${X(s.hi) - X(s.lo)}%"></i><i class="d" style="left:${X(s.v)}%"></i></span>
       <span class="fv" role="cell">${ci(s)}</span></div>`).join("")}</div>

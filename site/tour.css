@@ -185,9 +185,12 @@
   .t-formula .row { white-space: normal; }
   .t-kept { grid-template-columns: 90px 1fr 1fr; column-gap: 12px; }
   .t-kept .pc { font-size: 15px; width: 2.8em; }
-  .t-mx { grid-template-columns: 74px repeat(3, 1fr); }
-  .t-mx .c { min-height: 64px; padding: 8px; }
-  .t-mx .c .n { font-size: 20px; }
+  .t-mx { grid-template-columns: 72px repeat(3, minmax(0, 1fr)); gap: 3px; }
+  .t-mx .ch { padding-inline: 0; font-size: 12px; }
+  .t-mx .ch b { font-size: 13px; }
+  .t-mx .c.own { margin: 0; }
+  .t-mx .c { min-height: 58px; padding: 6px 2px; justify-content: center; align-items: center; }
+  .t-mx .c .n { font-size: clamp(17px, 5.3vw, 20px); }
   .t-mx .c .w { display: none; }
   .t-mx .rh { font-size: 13px; }
   .t-hbar { grid-template-columns: 1fr 60px; }

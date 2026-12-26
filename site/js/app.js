@@ -1,3 +1,4 @@
+import { renderTails } from "./tails.js";
 import { drawChart, legend, niceTicks } from "./charts.js";
 import { drawDensity, densityScale } from "./density.js";
 import { renderNote } from "./note.js";
@@ -185,3 +186,5 @@ Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/netwo
   .catch((e) => { $("note-body").innerHTML = `<p class="status">Could not load results: ${e.message}</p>`; });
 
 // Three headline numbers, computed from the study files rather than typed in.
+
+optional("data/followup.json").then(data => renderTails($("tails"), data));

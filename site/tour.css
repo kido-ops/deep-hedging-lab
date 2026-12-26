@@ -235,3 +235,9 @@ kbd { font: 500 12px var(--font-ui); display: inline-block; min-width: 22px; tex
   .t-keys { display: none; }
   .t-start { width: 100%; justify-content: center; }
 }
+
+/* Keep the chapter list clear of the header on short laptop screens. */
+@media (min-width: 961px) and (min-height: 641px) {
+  .t-cover .t-vis { max-height: calc(100dvh - 104px); overflow-y: auto; justify-content: flex-start; }
+  .t-toc button { padding-block: clamp(4px, calc(4vh - 24px), 11px); }
+}

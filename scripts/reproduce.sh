@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full pipeline: train all 213 networks, distil the rules, run both studies, export, test.
+# Original pipeline: train the original 213 networks, distil the rules, run both studies, export, test.
 # The real-data test downloads the French daily market factor into memory; nothing of it is stored.
 # Training is the slow part (single-threaded jobs, N in parallel; a few hours on a laptop).
 set -euo pipefail

@@ -1,3 +1,4 @@
+import { tailBars, conclusion } from "./tails.js";
 // Guided tour: one idea per chapter, in plain language, every number read from the study files.
 // Chapters 1-4 tell one continuous story on the same simulated path: you sold an option →
 // delta hedging → the classical no-trade band → the band the network learned.
@@ -28,7 +29,7 @@ const term = (key, text) => `<button type="button" class="term" data-def="${key}
 
 // ---------- the story path ----------
 const STORY = { model: "gbm", vol: 0.2, cost: 0.002 };
-let L = null, story = null, R = null, W = null, nets = null, A = null;
+let follow = null, L = null, story = null, R = null, W = null, nets = null, A = null;
 const NAMES = { delta: "Daily delta", ww: "Classic band", nn: "Neural band" };
 
 function pickSeed() {
@@ -188,6 +189,13 @@ const SLIDES = [
     visual: "real",
   },
   {
+    id: "tail", chap: "Worst losses", title: "What happens on bad days?", when: () => !!follow,
+    body: () => `<p>We trained 20 networks to reduce the average loss in the worst 5% of cases. They trade their average position. Shorter bars mean smaller losses.</p>
+      <p>${conclusion(follow.primary)} The 18 classical candidates included a rule that accounts for jumps.</p>`,
+    take: () => `With Brazilian quotes, spreads, interest and a one-day delay, the networks showed no clear gain over delta. Trades are hypothetical. Compare bars within each chart only.`,
+    visual: "tail",
+  },
+  {
     id: "you", chap: "Your turn", title: "Now try to beat it yourself.",
     body: () => `<p>Try the simulator and trained networks in your browser. The study tables and intervals were computed offline.</p>`,
     visual: "cta",
@@ -258,7 +266,7 @@ function drawVisual(S, animate) {
   const vis = $("t-vis");
   if (S.scene) return storyVisual(vis, S, animate && !reduced);
   if (!vis) return;
-  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, cta: ctaVisual })[S.visual](vis);
+  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, tail: el => { el.innerHTML = `<div>${tailBars(follow)}</div>`; }, cta: ctaVisual })[S.visual](vis);
 }
 
 const stacked = () => matchMedia("(max-width: 960px), (max-height: 640px)").matches;
@@ -551,7 +559,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json")]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), opt("data/followup.json")]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   bindNav();

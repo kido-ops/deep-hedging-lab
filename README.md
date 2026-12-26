@@ -16,7 +16,7 @@ and Heston stochastic volatility. It asks four questions a quant would ask of an
 - **Does it survive the wrong world?** Train under one model, hedge under another; a wrong vol quote; realised vol as an input, with a
   classical hedger given the same information so that information and learning can be told apart; and real markets: US stocks since 1926 and thirteen exchange rates since 2000.
 
-Main results average three fitted seeds. Intervals resample paths or dates conditional on those fits. Holm adjusts p-values within specified families. The trained
+The original study averages three fitted seeds. The new tail-loss study trades the mean position of twenty networks. Intervals resample paths or dates conditional on those fits. Holm adjusts p-values within specified families. Selected original
 networks are exported as plain JSON weights to a static site where you can run smaller simulations in your browser, play
 the hedger yourself, or take a two-minute guided tour written for readers with no finance background (`site/tour.html`).
 
@@ -32,15 +32,32 @@ aggregate hedging statistics: the returns are not stored or redistributed. Excha
 Reserve Board's [H.10 release](https://www.federalreserve.gov/releases/h10/hist/). S&P 500 data are licensed, so none are included; anyone who
 has them can run the same test locally (`--csv prices.csv`) or in the site, where the file stays in the browser.
 
-## Reading the results
+## New study · mean loss in the worst 5%
+
+**A small gain in the registered simulation was not confirmed on Brazilian option quotes.** We trained 20 independently initialized networks and averaged their positions before trading. CVaR 95 measures average loss within each strategy’s worst 5%. Lower is better. Positive savings favour the ensemble.
+
+| Sample | Comparator | Ensemble | Saving [95% interval] |
+|---|---:|---:|---:|
+| Merton, 100,000 new paths · USD per call | Jump projection band 5.640 | 5.602 | +0.037 [+0.022, +0.052] |
+| 12 reused currencies · % of synthetic premium | Delta 236.10 | 218.36 | +17.75 [+13.86, +22.07] |
+| BOVA11 · BRL per unit | Delta 3.626 | 3.762 | −0.136 [−0.283, +0.030] |
+| BOVA11 · BRL per unit | WW 3.696 | 3.762 | −0.066 [−0.143, +0.035] |
+
+**Only the first row is confirmatory.** We registered the [protocol](https://github.com/kido-ops/deep-hedging-lab/commit/f9eb39d) before training. A variance-minimizing jump hedge with a 0.075-share half-width won among 18 candidates on separate tuning paths. The ensemble reduced CVaR by about 0.66% relative to that rule. Individual scores ranged from 5.559 to 5.662. Intervals hold the trained models fixed.
+
+**Execution matters.** The FX comparison uses 40 past-US fine-tunes, historical FX and synthetic options. A one-day delay reduced estimated savings to 11.10 points of the reference premium. Separately, the simulation ensemble was replayed on 2,167 overlapping BOVA11 option observations across 232 dates in 2024–25. With prior-close signals, Selic financing and bid/ask execution, its mean five-session P&L was −R$0.534 versus +R$0.027 at midpoints. Missing quotes excluded 473 candidates. These hypothetical fills do not establish achievable returns.
+
+**The original outlier.** On 15 January 2015, two of the old networks sold everything in the worst CHF window. The third retained 0.699 units because of its wide band. The next day accounts for 2.88 extra reference premiums of loss in that window. [Daily trades](results/seed_trace.json) · [Full method, results and replication](FOLLOWUP.md) · [Interactive comparison](https://deep-hedging-lab.vercel.app/#tails) · [Tour](https://deep-hedging-lab.vercel.app/tour.html#tail)
+
+## Reading the original results
 
 **Eight of twelve** positive-cost settings pass the reported Holm tests against all four rules (delta, Leland, textbook WW and tuned WW). Four are GBM, four Heston and none Merton. The estimates reuse paths across costs. This count is descriptive, not twelve independent trials.
 
-**What is measured.** The entropic score is a finite-sample loss, not a market quote. With a short call, holding less than one share before an unbounded lognormal final move can give infinite population exponential loss. Neither a finite grid nor a bootstrap resolves this. Read CVaR 95 (mean loss in the worst 5%) alongside the original score. Historical premiums are zero-rate Black–Scholes estimates from trailing volatility, not traded option prices.
+**What is measured.** The entropic score is a finite-sample loss, not a market quote. With a short call, holding less than one share before an unbounded lognormal final move can give infinite population exponential loss. Neither a finite grid nor a bootstrap resolves this. Read CVaR 95 (mean loss in the worst 5%) alongside the original score. Original historical premiums are zero-rate Black–Scholes estimates from trailing volatility, not traded option prices.
 
 **Exploratory replay** of the 12 currencies reproduces both planned comparisons. Savings across individual seeds were +0.8%, +0.4% and −39.9% of the reference premium. Applying the cap only at execution recovered 19.6 points of the 21.4 observed. The extra benefit of retraining was 1.8 points [−0.3, 3.9]. [Audit, methods and reproduction](AUDIT.md).
 
-## Results
+## Original results
 
 <!-- results:start -->
 Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths, means over three training seeds, paired bootstrap
@@ -142,7 +159,7 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
 
 **Training**: each Adam step draws 8 (cost, vol) conditions (cost 0 w.p. 0.15, else U(0, 30 bp); vol U(15%, 35%)),
 1,024 paths each, and minimises the mean objective (entropic risk, a = 1, unless stated); 2,000 steps, cosine LR from 2e-3,
-gradient clipping. Seeds 0, 1 and 2 for every network, plus seeds 3–9 for the GBM, Heston and mixture networks: 126 networks
+gradient clipping. Seeds 0, 1 and 2 for each original network, plus seeds 3–9 for the GBM, Heston and mixture networks: 126 networks
 in all (`scripts/jobs_all.txt`), including GBM and Heston networks trained for a 60-day option and for the 30-day option
 rebalanced twice a day, and the networks of the harder-questions study below.
 
@@ -247,7 +264,7 @@ that the realised-vol, shifted-band, spread and distilled hedgers give the same 
   region that matters is far beyond any simulated path for the hedgers (not for an unhedged call, whose price is set by the largest paths), but it is one more reason to read CVaR too.
 - Under jumps the entropic risk is dominated by a few crash paths. Its intervals are wide and skewed, so read CVaR alongside it.
 - WW is an asymptotic result for small costs under GBM. At 30 bp it is outside the regime it was derived for (hence the tuned width).
-- The Heston parameters are published S&P 500 estimates, but nothing is fitted to option prices. The real-data tests use US stocks
+- The Heston parameters are published S&P 500 estimates, but nothing is fitted to option prices. The original real-data tests use US stocks
   and thirteen exchange rates against the dollar (which move together), one vol quote (trailing realised vol, no implied vol) and overlapping windows of one history each, in which a few crashes weigh
   heavily on the entropic price. In the first test 70% of the windows are calmer than the 15–35% training range.
 - GBM and Heston benchmarks are numerical approximations on bounded grids.

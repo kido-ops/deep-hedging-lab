@@ -277,3 +277,37 @@ def test_filtered_tails_rank_total_loss_separately(monkeypatch):
     assert row["tails"]["delta"]["parts"] == {"mark": 5., "option": 3.}
     assert row["intervals"] == {"size": 20}
     assert [v["size"] for v in row["blocks"].values()] == [5, 10, 20, 40, 60]
+
+
+def test_buyback_reorders_tail_and_preserves_settlement(monkeypatch):
+    import b3_options as b
+
+    monkeypatch.setattr(b, "date_intervals", lambda dates, losses: {})
+    losses = {"ensemble": np.array([10., 8.]), "delta": np.array([4., 9.])}
+    original = {"scores": {"ensemble": 10., "delta": 9.}, "intervals": {}}
+    grid = b.buyback_grid(np.arange(2), losses, np.array([3., 0.]), original)
+    assert grid["ask"] == original
+    assert grid["half"]["scores"] == {"ensemble": 8.5, "delta": 9.}
+    assert grid["mid"]["scores"] == {"ensemble": 8., "delta": 9.}
+    assert losses["ensemble"][0] == 10.
+
+
+def test_documented_checkpoint_inventory():
+    from dhlab.train import MODEL_DIR, model_path
+
+    expected = set()
+    for queue, count in (("all", 135), ("iter7", 63)):
+        path = MODEL_DIR.parent / "scripts" / f"jobs_{queue}.txt"
+        lines = [s.split() for s in path.read_text().splitlines() if s.strip() and not s.startswith("#")]
+        assert len(lines) == count
+        for variant, product, market, seed, *extra in lines:
+            horizon = extra[0] if extra else "30d"
+            steps = int(extra[1]) if len(extra) > 1 else 2000
+            expected.add(model_path(market, int(seed), variant, product, horizon, steps))
+    assert len(expected) == 198
+    original = set(MODEL_DIR.glob("bandnet_*.pt"))
+    assert expected <= original and len(original) == 246
+    directory = MODEL_DIR / "cvar"
+    assert len(list(directory.glob("*.pt"))) == 85
+    for kind, count in [("wide", 40), ("1990", 20), ("2010", 20), ("special", 5)]:
+        assert all((directory / f"{kind}_{seed}.pt").exists() for seed in range(100, 100 + count))

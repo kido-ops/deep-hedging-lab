@@ -220,7 +220,7 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q, L) {
     plus the previous position. Optional extras: realised vol as a fifth input, and a third output that shifts the band centre.</li>
     <li><strong>Training.</strong> One network per market model, conditioned on (cost, vol) so a single network covers the sliders: each Adam step draws
     8 conditions (cost 0 with probability 0.15, else uniform up to 30 bp; vol uniform 15–35%) with 1,024 paths each; 2,000 steps, cosine schedule,
-    gradient clipping. Objective: entropic risk (a = 1 unless stated) or CVaR 95. Three seeds for every network. The mixture network draws the market
+    gradient clipping. Objective: entropic risk (a = 1 unless stated) or CVaR 95. The original training queue uses three seeds per configuration, with seven additional seeds for the base GBM, Heston and mixture calls. The mixture network draws the market
     model at random for each condition. “Robust” and “+RV” networks see a quote with lognormal noise (sd 25%).</li>
     <li><strong>Evaluation.</strong> ${n} fresh paths per scenario, seeds disjoint from training and tuning. Seed-mean results, paired percentile bootstrap CIs,
     two-sided p-values from the bootstrap standard error, Holm correction within each family. Exact decomposition: price = E[cost] + E[−hedging error] + a·Var/2 + tail.</li>
@@ -291,9 +291,14 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q, L) {
   </ol>
 
   <h2 id="reproduce">Reproduce</h2>
-  <pre>python -m venv .venv &amp;&amp; .venv/bin/pip install -e '.[dev]'
-scripts/reproduce.sh          # trains every network, runs both studies, exports to site/
-.venv/bin/pytest              # incl. JS-vs-Python parity tests (needs node)</pre>
+  <p>The original pipeline trains 246 neural checkpoints. The CVaR extension has 85 more, including fine-tunes. Only 20 networks trade together in the registered test.</p>
+  <p>Follow the <a href="https://github.com/kido-ops/deep-hedging-lab#reproduce">setup and inventory</a>. For CVaR and B3, first <a href="https://github.com/kido-ops/deep-hedging-lab/blob/main/FOLLOWUP.md#reproduction">download the inputs</a> and set INPUTS. Choose one run. Retraining overwrites weights.</p>
+  <pre># Original study
+scripts/reproduce.sh
+# CVaR and B3 with saved weights
+scripts/run_followup.sh "$INPUTS"
+# CVaR and B3 with retraining
+TRAIN=1 scripts/run_followup.sh "$INPUTS"</pre>
   `;
 
   const pick = (id) => el.querySelector(`#${id} [aria-pressed=true]`).dataset.v;

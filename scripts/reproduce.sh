@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Original pipeline: train the original 213 networks, distil the rules, run both studies, export, test.
+# Original pipeline only: 246 checkpoints (135 + 63 + 15 + 12 + 9 + 12).
+# For the separate CVaR and B3 pipeline see scripts/run_followup.sh and FOLLOWUP.md.
 # The real-data test downloads the French daily market factor into memory; nothing of it is stored.
 # Training is the slow part (single-threaded jobs, N in parallel; a few hours on a laptop).
 set -euo pipefail

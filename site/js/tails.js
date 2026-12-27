@@ -127,6 +127,9 @@ export function renderLiquidity(host, b) {
     <label>View <select data-breakdown>
       <optgroup label="Intervals by block length">
       ${[5,10,20,40,60].map(n=>`<option value="${n}" ${n===20?"selected":""}>Blocks of ${n} dates</option>`).join("")}
+      </optgroup><optgroup data-prices label="Buyback · 20-date blocks">
+      <option value="ask">Buy back at ask</option><option value="half">Halfway to ask</option>
+      <option value="mid">Buy at midpoint</option>
       </optgroup><optgroup label="Worst 5% by hedge">
       <option value="ensemble">Network breakdown</option><option value="delta">Delta breakdown</option>
       <option value="iv">IV delta breakdown</option><option value="ww">WW breakdown</option></optgroup>
@@ -137,7 +140,13 @@ export function renderLiquidity(host, b) {
   function update() {
     const r = b[exit.value+"liquidity"][cap.value];
     const names = {delta:"Delta",iv:"IV delta",ww:"WW",ensemble:"Network"};
+    const prices = host.querySelector("[data-prices]");
+    if (!r.buyback && prices.contains(view.selectedOptions[0])) view.value = "20";
+    prices.hidden = prices.disabled = !r.buyback;
     const key = view.value;
+    const price = r.buyback?.[key];
+    const scores = price?.scores ?? r.scores;
+    const intervals = price?.intervals ?? r.blocks[key];
     const tail = r.tails[key];
     if (tail) {
       const labels = {mark:"Repricing and hedge",option:"Option spread",etf:"ETF spread",funding:"Funding"};
@@ -153,8 +162,8 @@ export function renderLiquidity(host, b) {
       <strong>${r.entries.toLocaleString("en-US")} entries · ${r.dates} dates</strong>
       <table><caption>Average of the worst ${r.tail} losses · R$ per unit</caption>
       <thead><tr><th>Hedge</th><th>Loss</th><th>Minus network [95% CI]</th></tr></thead>
-      <tbody>${Object.entries(names).map(([key,name])=>`<tr><th scope="row">${name}</th><td>${fixed(r.scores[key])}</td><td>${key==="ensemble" ? "Reference" : fmt(r.blocks[view.value][key])}</td></tr>`).join("")}</tbody></table>
-      <small>Negative favors the classical hedge. Each interval uses 2,000 paired resamples in blocks of ${key} entry dates. Same trades across block lengths. No adjustment for multiple comparisons.</small>`;
+      <tbody>${Object.entries(names).map(([key,name])=>`<tr><th scope="row">${name}</th><td>${fixed(scores[key])}</td><td>${key==="ensemble" ? "Reference" : fmt(intervals[key])}</td></tr>`).join("")}</tbody></table>
+      <small>Negative favors the classical hedge. 2,000 paired resamples · ${price ? 20 : key} entry dates per block · unadjusted. ${price ? "Only the option buyback changes. Halfway means between midpoint and ask. Expiry settlements stay fixed." : "Same trades across block lengths."}</small>`;
   }
   cap.onchange = exit.onchange = view.onchange = update;
   update();
@@ -181,6 +190,7 @@ export function renderTails(host,data) {
     <details id="liquidity"><summary>Do tighter option spreads change the outcome?</summary>
     <div class="tail-layout"><div><p>Screen by the previous closing gap between option ask and bid, divided by their midpoint. This separate comparison always uses prior signals and quoted spreads, independent of the switches above.</p>
     <p>At the 10% cap, all five block lengths favor the three classical rules at the day-five target. At expiry, every interval for that cap includes zero. Choose a hedge under View to see what made up its worst losses. IV delta uses volatility inferred from option prices.</p>
+    <p><strong>What if we buy back below the ask?</strong> Select 10% and Day 5 target, then compare buyback prices under View. At midpoint, the network still has the highest estimated tail loss. Only the IV delta interval excludes zero. These fills are hypothetical.</p>
     <p>These exploratory groups overlap. Different contracts qualify at each cutoff. A tight spread yesterday does not guarantee a trade today.</p></div><div data-liquidity></div></div></details>
     <details><summary>What changes when we specialize the training?</summary>
     <p>Five networks and five four-parameter bands around Black–Scholes delta trained under each recipe. Each fit used 600 updates. We traded the mean positions within each group. Each row uses 50,000 fresh paths. Lower dollar loss is better.</p>

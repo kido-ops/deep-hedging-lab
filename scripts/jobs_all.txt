@@ -1,4 +1,4 @@
-# Every network in the study: "<variant> <product> <model> <seed>" (see dhlab.train).
+# First 135 training jobs in the original study: "<variant> <product> <model> <seed>" (see dhlab.train).
 # base band networks, one per market model plus the mixture
 base call gbm 0
 base call gbm 1

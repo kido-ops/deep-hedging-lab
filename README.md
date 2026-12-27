@@ -95,6 +95,16 @@ CVaR 95% in reais per ETF unit. Lower is better. Dates count distinct entry sess
 
 [All four hedges and block lengths](FOLLOWUP.md#filtered-tail-diagnostics) · [All differences](FOLLOWUP.md#prior-quote-liquidity-screen)
 
+**Does the buyback price change the ranking?** On the 1,337 entries with a prior spread up to 10%, vary only the option repurchase price at the day-five target, including delayed exits. Settlement at expiry stays unchanged. The table reports CVaR 95% in R$ per unit.
+
+| Repurchase price | Delta | IV delta | WW | Network |
+|---|---:|---:|---:|---:|
+| Ask (reference) | 2.785 | 2.745 | 2.964 | 3.070 |
+| Halfway from midpoint to ask | 2.338 | 2.283 | 2.493 | 2.591 |
+| Midpoint (optimistic) | 1.971 | 1.913 | 2.090 | 2.159 |
+
+The network had the highest estimated tail loss in all three cases. At midpoint only the IV delta difference still excludes zero in its individual 95% interval. These are hypothetical fills on the same trades. [Paired intervals and assumptions](FOLLOWUP.md#option-buyback-prices)
+
 **Missing ETF quotes can reverse rankings.** Of all 2,447 entries, 207 required an estimated ETF trading cost at expiry. WW moves from lowest to highest tail loss among the four policies when the assumed liquidation half-spread rises from 25 to 200 bp. The main case uses 100 bp. [Sensitivity table](FOLLOWUP.md#b3-sensitivity)
 
 ## Does specialization travel?
@@ -298,8 +308,8 @@ Finite-sample scores (entropic risk, a = 1; lower is better), 100,000 test paths
 
 **Training**: each Adam step draws 8 (cost, vol) conditions (cost 0 w.p. 0.15, else U(0, 30 bp); vol U(15%, 35%)),
 1,024 paths each, and minimises the mean objective (entropic risk, a = 1, unless stated); 2,000 steps, cosine LR from 2e-3,
-gradient clipping. Seeds 0, 1 and 2 for each original network, plus seeds 3–9 for the GBM, Heston and mixture networks: 126 networks
-in all (`scripts/jobs_all.txt`), including GBM and Heston networks trained for a 60-day option and for the 30-day option
+gradient clipping. Seeds 0, 1 and 2 for each original network, plus seeds 3–9 for the base GBM, Heston and mixture calls: 135 jobs
+in the first training queue (`scripts/jobs_all.txt`), including GBM and Heston networks trained for a 60-day option and for the 30-day option
 rebalanced twice a day, and the networks of the harder-questions study below.
 
 **Evaluation**: 100,000 fresh paths per scenario (seeds disjoint from training and tuning), every hedger on the same paths,
@@ -373,17 +383,31 @@ results/       results.json, results.md
 
 ## Reproduce
 
+Start in a clean checkout from the repository root with Python 3.12, Node.js for parity tests and a Unix shell. The following checks use the committed results and weights. They do not train anything.
+
 ```bash
-python3.12 -m venv .venv && .venv/bin/pip install -e '.[dev,symbolic]'
-scripts/reproduce.sh          # 246 networks (most of a day on a laptop CPU), distillation, all studies, export, tests
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev,symbolic]'
+.venv/bin/python -m pytest -q
+.venv/bin/python scripts/check_followup.py
 ```
 
-Or step by step: `scripts/train_queue.sh scripts/jobs_all.txt 8`, `python -m dhlab.distill`, `python -m dhlab.study`,
-`python -m dhlab.extensions`, `python -m dhlab.advanced`, `python -m dhlab.export`, `pytest`. The real-data test is
-`python -m dhlab.realdata`; with your own prices, `python -m dhlab.realdata --csv prices.csv` (result in results/realdata_local.json, ignored by git).
-The walk-forward test is `scripts/run_walkforward.sh` (15 networks and the evaluation, about ten minutes); `scripts/run_diagnostics.sh`
-(12 networks), `scripts/run_quotes.sh` (9 networks) and `scripts/run_limits.sh` (12 networks) run the three follow-ups.
-To view the site: `python scripts/serve.py` (a no-cache static server) or `python -m http.server -d site 8000`.
+**Choose a pipeline.** Use a separate checkout for retraining. Runs write result files and site exports. Training also overwrites checkpoints. The historical steps need network access.
+
+1. **Original study.** Run `scripts/reproduce.sh` for the original simulations, historical studies, distillation, exports and tests. This can take most of a day on a laptop CPU. The registered CVaR comparison and B3 replay run separately.
+2. **Replay CVaR and B3 using saved weights.** Follow the [input download commands](FOLLOWUP.md#reproduction) to set `INPUTS` to an absolute directory containing `b32024.zip`, `b32025.zip` and `selic.json`. Run `scripts/run_followup.sh "$INPUTS"`. This also fetches US and FX histories. For just the registered comparison, run `PYTHONPATH=src:scripts .venv/bin/python scripts/cvar_eval.py`.
+3. **Retrain the CVaR extension.** With the same inputs, run `TRAIN=1 scripts/run_followup.sh "$INPUTS"`. This regenerates the extension’s weights and ten fitted classical bands before completing the replay. Keep the original checkpoints for historical diagnostics.
+
+**Checkpoint inventory.** The repository contains 331 neural weight files, including fine-tunes. This counts saved policies across experiments. The registered ensemble uses only 20.
+
+| Pipeline | Checkpoints | Breakdown |
+|---|---:|---|
+| Original | 246 | 135 in `jobs_all.txt`, 63 in `jobs_iter7.txt`, 15 walk-forward, 12 diagnostics, 9 long calls, 12 position limits |
+| CVaR extension | 85 | 40 broad fits (20 primary and 20 replication), 40 US fine-tunes (two cutoffs × 20), 5 specialists |
+
+Verify with `git ls-files 'models/bandnet_*.pt' | wc -l` and `git ls-files 'models/cvar/*.pt' | wc -l`. The ten classical bands are excluded. [Environment and data notes](FOLLOWUP.md#reproduction)
+
+For a personal price series use `.venv/bin/python -m dhlab.realdata --csv prices.csv` (writes the ignored file `results/realdata_local.json`). Preview the site with `.venv/bin/python scripts/serve.py`.
 
 ## The browser engine
 

@@ -86,7 +86,19 @@ def block_grid(dates, losses):
     return {str(k): date_intervals(dates, losses, k) for k in (5, 10, 20, 40, 60)}
 
 
-def liquidity_panel(prior, dates, losses, full, components):
+def buyback_grid(dates, losses, exit_half, baseline):
+    """Shift only the terminal buyback from ask toward mid. No later carry."""
+    result = {"ask": {"scores": baseline["scores"], "intervals": baseline["intervals"]}}
+    for name, improvement in (("half", 0.5), ("mid", 1.0)):
+        shifted = {k: x - improvement * exit_half for k, x in losses.items()}
+        result[name] = {
+            "scores": {k: es(x) for k, x in shifted.items()},
+            "intervals": date_intervals(dates, shifted),
+        }
+    return result
+
+
+def liquidity_panel(prior, dates, losses, full, components, exit_half=None):
     """Filter only by previous-close option quotes, keeping realized exits intact."""
     bid, ask = np.asarray(prior).T
     panel = {}
@@ -113,6 +125,9 @@ def liquidity_panel(prior, dates, losses, full, components):
             "scores": {k: es(v) for k, v in subset.items()},
             "intervals": blocks["20"],
         }
+        if exit_half is not None and cap == 10:
+            group = panel["10"]
+            group["buyback"] = buyback_grid(dates[mask], subset, exit_half[mask], group)
     return panel
 
 
@@ -297,9 +312,10 @@ def run(folder):
         for name, h in [("five", five), ("expiry", end)]:
             a, b = option[np.arange(n), h + 1, :].T
             close = np.where(h == end, np.maximum(etf[j + end, 0] - k, 0), (a + b) / 2)
+            exit_half = np.where(h == end, 0, (b - a) / 2)
             for spread, pause in [(True, True), (False, True), (True, False)]:
                 entry = bid if spread else (bid + ask) / 2
-                fee = ((ask - bid) / 2 + np.where(h == end, 0, (b - a) / 2)) * spread
+                fee = ((ask - bid) / 2 + exit_half) * spread
                 results, losses, components = {}, {}, {}
                 for key, u in units.items():
                     actual = suspend(u, good[ix]) if pause else u
@@ -348,7 +364,8 @@ def run(folder):
                     out[prefix + "missing_unwind"] = int((~good[j + h]).sum())
                     blocks = block_grid(dates, losses)
                     out[prefix + "liquidity"] = liquidity_panel(
-                        option[:, 0, :], dates, losses, blocks, components
+                        option[:, 0, :], dates, losses, blocks, components,
+                        exit_half if name == "five" else None,
                     )
                     out[prefix + "blocks"] = blocks
                     out[prefix + "paired_vs_ensemble"] = blocks["20"]

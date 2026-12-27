@@ -23,6 +23,20 @@ def check():
             v[0], b["lag1_spread"][k]["es"] - b["lag1_spread"]["ensemble"]["es"]
         )
     assert b["complete"] + b["cutoff"] == b["entry_available"]
+    screen = b["liquidity"]["10"]
+    prices = screen["buyback"]
+    assert set(prices) == {"ask", "half", "mid"}
+    for name in ("scores", "intervals"):
+        assert prices["ask"][name] == screen[name]
+    for scenario in prices.values():
+        scores = scenario["scores"]
+        assert scores.keys() == screen["scores"].keys()
+        assert scenario["intervals"].keys() == screen["intervals"].keys()
+        for key, (diff, lo, hi) in scenario["intervals"].items():
+            assert math.isclose(diff, scores[key] - scores["ensemble"])
+            assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
+    for key in screen["scores"]:
+        assert prices["mid"]["scores"][key] <= prices["half"]["scores"][key] <= prices["ask"]["scores"][key]
     for prefix in ("", "expiry_"):
         for row in b[prefix + "lag1_spread"].values():
             assert math.isclose(sum(row["tail"].values()), row["es"])

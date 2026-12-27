@@ -260,6 +260,18 @@ Rank the filtered trades by total loss separately for each hedge and exit. Avera
 | Expiry | WW | 37 | 0.403 | 0.493 | 0.461 | 1.183 | 2.540 |
 | Expiry | Network | 41 | 0.357 | 0.605 | 0.427 | 1.012 | 2.401 |
 
+### Option buyback prices
+
+This exploratory check uses the 10% prior spread cap and day-five target only. Hold entry at bid, hedge trades, ETF costs, funding and actual exit dates fixed. At each buyback subtract zero, half or all of (ask − bid) / 2 from the reference loss. Settlement at expiry has no buyback spread. The terminal adjustment earns no further interest. This differs from the site’s global midpoint switch, which changes entry and ETF execution too.
+
+Re-rank losses separately for each strategy and price on each of 2,000 paired 20-entry-date block draws. Classical minus network CVaR 95% in R$ per unit with marginal 95% intervals. Negative favors the classical rule. No adjustment for multiple comparisons. Price improvements are assumptions, not observed fills.
+
+| Buyback | Delta | IV delta | WW |
+|---|---:|---:|---:|
+| Ask | −0.285 [−0.443, −0.100] | −0.325 [−0.506, −0.133] | −0.106 [−0.160, −0.055] |
+| Halfway | −0.253 [−0.440, −0.032] | −0.307 [−0.517, −0.082] | −0.098 [−0.152, −0.030] |
+| Midpoint | −0.188 [−0.418, +0.032] | −0.246 [−0.485, −0.006] | −0.069 [−0.135, +0.009] |
+
 ### Computation and uncertainty
 
 One local CPU thread, Apple Silicon, 512 simulated paths × 30 steps. Median milliseconds per batch after warmup (seven repeats, three for projection). Delta 1.86, WW 4.54, one network 4.41, five 22.01, twenty 96.46. Building the projection grid and looking up targets took 1,367.81 ms. Applying the adaptive band to prepared targets took 0.47 ms. A cached grid changes the comparison. This measures batch computation only. [Machine record](results/timing.json)
@@ -270,15 +282,28 @@ The original tour now resamples the relative saving itself. Each draw uses share
 
 The recorded [macOS arm64 dependency versions](requirements-macos-arm64.txt) cover the numerical runs on Python 3.12.16. Install with `python -m pip install -r requirements-macos-arm64.txt` then `python -m pip install --no-deps -e .`. Optional symbolic search requires its own extras. Run `PYTHONPATH=src:scripts python scripts/timing.py` separately for machine-specific timings.
 
-Use Python 3.12 with the development dependencies (our run used torch 2.16.0, pfhedge 0.23.0 and NumPy 1.26.4). Start from the repository root. The default reuses the committed weights. TRAIN=1 regenerates the earlier 80 fits plus five specialist networks and ten delta bands and overwrites the corresponding checkpoints. Use a separate checkout for retraining. Upstream revisions, random generators and hardware can affect reruns. The FX replay aborts on changed H.10 input hashes. The scripts record the US training data hash and B3 input hashes.
+Use Python 3.12 with the development dependencies (our run used torch 2.16.0, pfhedge 0.23.0 and NumPy 1.26.4). Start from the repository root. The default reuses the committed weights. TRAIN=1 regenerates the 85 neural checkpoints (40 broad, 40 fine-tuned and five specialist) plus ten classical delta bands and overwrites the corresponding checkpoints. Use a separate checkout for retraining. Upstream revisions, random generators and hardware can affect reruns. The FX replay aborts on changed H.10 input hashes. The scripts record the US training data hash and B3 input hashes.
 
 ```sh
+# Download the inputs once. Keep this shell open for the commands below.
 INPUTS=$(mktemp -d)
 for year in 2024 2025; do
   curl -fSL "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A$year.ZIP" -o "$INPUTS/b3$year.zip"
 done
 curl -fSL 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.11/dados?formato=json&dataInicial=01/01/2024&dataFinal=31/12/2025' -o "$INPUTS/selic.json"
-PY=.venv/bin/python scripts/run_followup.sh "$INPUTS"
+```
+
+Choose one command in the same shell after [environment setup](README.md#reproduce).
+
+```sh
+scripts/run_followup.sh "$INPUTS"          # replay from saved weights
+# TRAIN=1 scripts/run_followup.sh "$INPUTS"  # alternative, retrain and replay
+```
+
+Check the replay against the exported data and run tests.
+
+```sh
+.venv/bin/python scripts/check_followup.py
 PYTHONPATH=src .venv/bin/python -m pytest -q
 ```
 

@@ -246,3 +246,16 @@ def test_risk_profile_pairs_paths_and_ranks_each_tail():
         assert np.allclose(ci["ww"]["special"][metric], [3] * 3)
         assert np.allclose(ci["projection"]["special"][metric], [-2] * 3)
     assert ci["ww"]["wide"]["cvar99"][0] == 3
+
+
+def test_liquidity_cutoffs_include_exact_midpoint_boundaries(monkeypatch):
+    import b3_options as b
+
+    monkeypatch.setattr(b, "date_intervals", lambda dates, losses: {})
+    quotes = [(0.95, 1.05), (0.90, 1.10), (0.85, 1.15), (0.84, 1.16)]
+    losses = {"ensemble": np.arange(4.0)}
+    panel = b.liquidity_panel(quotes, np.array([0, 0, 1, 2]), losses, {})
+    for cap, n in zip(("all", "30", "20", "10"), (4, 3, 2, 1)):
+        assert panel[cap]["entries"] == n
+        assert panel[cap]["scores"]["ensemble"] == n - 1
+    assert panel["20"]["dates"] == 1

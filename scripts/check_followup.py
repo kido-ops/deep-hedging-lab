@@ -26,6 +26,19 @@ def check():
     for prefix in ("", "expiry_"):
         for row in b[prefix + "lag1_spread"].values():
             assert math.isclose(sum(row["tail"].values()), row["es"])
+        panel = b[prefix + "liquidity"]
+        assert panel["all"]["intervals"] == b[prefix + "paired_vs_ensemble"]
+        n, dates = b["complete"], b["dates"]
+        for cap in ("all", "30", "20", "10"):
+            group = panel[cap]
+            assert 0 < group["entries"] <= n and 20 <= group["dates"] <= dates
+            n, dates = group["entries"], group["dates"]
+            assert group["tail"] == math.ceil(0.05 * n)
+            assert n == b["liquidity"][cap]["entries"]
+            assert set(group["intervals"]) == {"delta", "iv", "ww"}
+            for key, (v, lo, hi) in group["intervals"].items():
+                assert math.isclose(v, group["scores"][key] - group["scores"]["ensemble"])
+                assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
         blocks = b[prefix + "blocks"]
         assert blocks["20"] == b[prefix + "paired_vs_ensemble"]
         assert set(blocks) == {"5", "10", "20", "40", "60"}

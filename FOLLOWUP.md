@@ -207,6 +207,27 @@ Forced liquidation sensitivity changes only the ETF half-spread when the exit qu
 | Expiry | ww | 2.694 | 2.768 | 2.988 | 3.698 |
 | Expiry | ensemble | 2.816 | 2.846 | 2.928 | 3.567 |
 
+### Prior-quote liquidity screen
+
+This post hoc check uses the same eligible entries, prior signals, quoted spreads, financing, 1% fallback half-spread and delayed exits as the main replay. Apply 2 × (ask − bid) / (ask + bid) at the previous close, inclusive at the threshold using integer cents. The screen uses no future quote. A tight prior spread does not guarantee a fill. The subsets overlap and can differ in strikes, expiries and market conditions.
+
+For each subset and exit, pool entries equally. Recompute each policy’s worst ceil(5% × entries) losses separately on each of 2,000 paired resamples of 20 consecutive retained entry dates with all strikes grouped (seed 820030). Dates are distinct, not independent. The number of retained dates per block is fixed, so elapsed time can vary. These marginal percentile intervals condition on the fits and omit multiple-comparison adjustment. The 20-date block is a choice, not a guarantee of independence.
+
+Classical minus ensemble CVaR 95% in BRL per unit. Negative values favor the classical rule. Tail counts apply to each strategy in the original subset.
+
+| Exit | Cap | Entries | Dates | Tail | Delta [95% CI] | IV delta [95% CI] | WW [95% CI] |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Day 5 target | all | 2447 | 260 | 123 | -0.121 [-0.254, +0.038] | -0.154 [-0.305, -0.011] | -0.068 [-0.142, +0.039] |
+| Day 5 target | 30% | 2179 | 257 | 109 | -0.161 [-0.319, +0.004] | -0.196 [-0.363, -0.029] | -0.072 [-0.142, +0.020] |
+| Day 5 target | 20% | 1948 | 257 | 98 | -0.179 [-0.324, -0.008] | -0.220 [-0.371, -0.042] | -0.062 [-0.127, +0.025] |
+| Day 5 target | 10% | 1337 | 256 | 67 | -0.285 [-0.443, -0.100] | -0.325 [-0.506, -0.133] | -0.106 [-0.160, -0.055] |
+| Expiry | all | 2447 | 260 | 123 | -0.069 [-0.319, +0.078] | -0.015 [-0.346, +0.178] | +0.060 [-0.294, +0.433] |
+| Expiry | 30% | 2179 | 257 | 109 | -0.008 [-0.258, +0.120] | +0.115 [-0.298, +0.306] | +0.120 [-0.223, +0.574] |
+| Expiry | 20% | 1948 | 257 | 98 | -0.016 [-0.251, +0.110] | +0.120 [-0.283, +0.296] | +0.164 [-0.206, +0.606] |
+| Expiry | 10% | 1337 | 256 | 67 | -0.004 [-0.278, +0.126] | +0.133 [-0.284, +0.301] | +0.139 [-0.241, +0.601] |
+
+[Absolute scores](README.md#b3-liquidity) · [Full precision](results/traded.json)
+
 ### Computation and uncertainty
 
 One local CPU thread, Apple Silicon, 512 simulated paths × 30 steps. Median milliseconds per batch after warmup (seven repeats, three for projection). Delta 1.86, WW 4.54, one network 4.41, five 22.01, twenty 96.46. Building the projection grid and looking up targets took 1,367.81 ms. Applying the adaptive band to prepared targets took 0.47 ms. A cached grid changes the comparison. This measures batch computation only. [Machine record](results/timing.json)

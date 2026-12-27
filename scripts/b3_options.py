@@ -82,6 +82,25 @@ def date_intervals(dates, losses, block=20):
     }
 
 
+def liquidity_panel(prior, dates, losses, full):
+    """Filter only by previous-close option quotes, keeping realized exits intact."""
+    bid, ask = np.asarray(prior).T
+    panel = {}
+    for cap in (None, 30, 20, 10):
+        # Integer cents make inclusive cutoffs exact.
+        b, a = np.rint(bid * 100).astype(int), np.rint(ask * 100).astype(int)
+        mask = np.ones(len(b), dtype=bool) if cap is None else 200 * (a - b) <= cap * (a + b)
+        subset = {k: v[mask] for k, v in losses.items()}
+        panel[str(cap or "all")] = {
+            "entries": int(mask.sum()),
+            "dates": len(np.unique(dates[mask])),
+            "tail": math.ceil(0.05 * mask.sum()),
+            "scores": {k: es(v) for k, v in subset.items()},
+            "intervals": full if cap is None else date_intervals(dates[mask], subset),
+        }
+    return panel
+
+
 def remaining(ordinals, expiry, signal):
     return (ordinals[expiry] - ordinals[signal]) / 365
 
@@ -315,6 +334,9 @@ def run(folder):
                         str(k): date_intervals(dates, losses, k)
                         for k in (5, 10, 20, 40, 60)
                     }
+                    out[prefix + "liquidity"] = liquidity_panel(
+                        option[:, 0, :], dates, losses, blocks["20"]
+                    )
                     out[prefix + "blocks"] = blocks
                     out[prefix + "paired_vs_ensemble"] = blocks["20"]
     return out

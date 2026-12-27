@@ -1,10 +1,15 @@
 # Deep Hedging Lab
 
-**[Live site](https://deep-hedging-lab.vercel.app)** · **[Two-minute guided tour](https://deep-hedging-lab.vercel.app/tour.html)**
+[Interactive lab](https://deep-hedging-lab.vercel.app) · [Six-chapter overview](https://deep-hedging-lab.vercel.app/tour.html?quick=1) · [Full tour](https://deep-hedging-lab.vercel.app/tour.html) · [Reproduce](#reproduce)
 
-**Does a neural hedger beat Black-Scholes delta and Whalley-Wilmott, and what happens when it is trained on the wrong model?**
+**When does a neural hedge beat a simpler rule after trading costs?** We sold a call in simulation and measured average loss in each strategy’s worst 5% of outcomes (CVaR 95%).
 
-**Main finding.** A 20-network hedge reduced average tail loss by 0.66% against a fixed-width jump hedge in the registered test. Neither of two independently trained ensembles showed a clear advantage against an adaptive four-parameter rule in a separate exploratory test. The rule uses the known jump distribution. A Merton specialist beat that rule in a separate replay. It trailed the generalist in GBM and Heston and led in Rough Bergomi. Brazilian option quotes showed no consistent neural advantage. [Results](#new-study--mean-loss-in-the-worst-5)
+- **Registered test.** On 100,000 new Merton paths, 20 networks trading together reduced tail loss by **0.66%** against a fixed-width jump hedge selected from 18 candidates.
+- **Stronger benchmark.** Neither group of 20 clearly beat an adaptive rule that knows the jump law. A separate Merton specialist beat it in a later exploratory test.
+- **Brazilian options.** With tighter prior quotes, all three classical rules had lower estimated tail loss at the five-session target. At expiry the differences remained uncertain. [Liquidity analysis](#b3-liquidity)
+
+<details>
+<summary>Research questions, tools and data sources</summary>
 
 A systematic study of hedging a short European call (and a call spread) under proportional transaction costs, Merton jumps
 and Heston stochastic volatility. It asks four questions a quant would ask of any neural hedger:
@@ -20,25 +25,26 @@ and Heston stochastic volatility. It asks four questions a quant would ask of an
 
 The original study averages three fitted seeds. The new tail-loss study trades the mean position of twenty networks. Intervals resample paths or dates conditional on those fits. Holm adjusts p-values within specified families. Selected original
 networks are exported as plain JSON weights to a static site where you can run smaller simulations in your browser, play
-the hedger yourself, or take a two-minute guided tour written for readers with no finance background (`site/tour.html`).
+the hedger yourself, or take a guided tour written for readers with no finance background (`site/tour.html`).
 
 Built on **[pfhedge](https://github.com/pfnet-research/pfhedge)** (Preferred Networks, MIT), used as a dependency:
 its GBM, Merton and Heston (Andersen QE) generators, Black-Scholes greeks, Whalley-Wilmott band width, P&L function,
 risk measures and MLP module. This repo adds the study layer: cost/vol-conditioned band networks, the experiment grid,
 misspecification tests, statistics, the export path and the website. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The study's networks are trained on simulated data only; the walk-forward test (`dhlab.walkforward`) also fine-tunes networks on past
-real US returns. The real-data tests read the daily US market return from the
+Initial training uses simulations. Selected historical experiments then fine-tune networks on past US returns. The real-data tests read the daily US market return from the
 [Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) into memory and write only
 aggregate hedging statistics: the returns are not stored or redistributed. Exchange rates come from the Federal
 Reserve Board's [H.10 release](https://www.federalreserve.gov/releases/h10/hist/). S&P 500 data are licensed, so none are included; anyone who
 has them can run the same test locally (`--csv prices.csv`) or in the site, where the file stays in the browser.
 
+</details>
+
 ## New study · mean loss in the worst 5%
 
-**A small gain in the registered simulation was not confirmed on Brazilian option quotes.** We trained 20 independently initialized networks and averaged their positions before trading. CVaR 95 measures average loss within each strategy’s worst 5%. Lower is better. Positive savings favour the ensemble.
+**A small gain in the registered simulation was not confirmed on Brazilian option quotes.** We trained 20 independently initialized networks and averaged their positions before trading. CVaR 95 measures average loss within each strategy’s worst 5%. Lower is better. Positive differences mean lower tail loss for the ensemble. They do not measure trading profits.
 
-| Sample | Comparator | Ensemble | Saving [95% interval] |
+| Sample | Comparator | Ensemble | Tail-loss reduction [95% interval] |
 |---|---:|---:|---:|
 | Merton, 100,000 new paths · USD per call | Jump projection band 5.640 | 5.602 | +0.037 [+0.022, +0.052] |
 | 12 reused currencies · % of synthetic premium | Delta 236.10 | 218.36 | +17.75 [+13.86, +22.07] |
@@ -51,13 +57,36 @@ has them can run the same test locally (`--csv prices.csv`) or in the site, wher
 
 **Only the first row is confirmatory.** We registered the [protocol](https://github.com/kido-ops/deep-hedging-lab/commit/f9eb39d) before training. A variance-minimizing jump hedge with a 0.075-share half-width won among 18 candidates on separate tuning paths. The ensemble reduced CVaR by about 0.66% relative to that rule. Individual scores ranged from 5.559 to 5.662. Intervals hold the trained models fixed.
 
-**A stronger comparison, exploratory.** On 100,000 other jump paths the fixed band scored 5.6324, a four-parameter band fitted directly to CVaR scored 5.5908 and the two independently trained groups of 20 scored 5.5944 and 5.5957. Savings against the adaptive band were -0.004 [-0.022, +0.014] and -0.005 [-0.023, +0.013] dollars. These intervals resample paths with training held fixed. Two groups cannot establish reliability over repeated training.
+**A stronger comparison, exploratory.** On 100,000 other jump paths the fixed band scored 5.6324, a four-parameter band fitted directly to CVaR scored 5.5908 and the two independently trained groups of 20 scored 5.5944 and 5.5957. Tail-loss reductions against the adaptive band were -0.004 [-0.022, +0.014] and -0.005 [-0.023, +0.013] dollars. These intervals resample paths with training held fixed. Two groups cannot establish reliability over repeated training.
 
-**Transfer test, 2024–25.** B3 values are reais per ETF unit. We applied the original 20 frozen simulation policies to 2,447 contract entries across 260 dates. At expiry all three savings intervals include zero. With a planned exit after five sessions the implied-volatility delta had lower estimated loss. The unadjusted 20-date interval excludes zero but the 40-date interval includes it. Option and ETF spreads accounted for 69% of the network’s average tail loss on that horizon. Missing quotes delayed 71 exits. Hypothetical fills, a proxy for settlement and overlapping positions limit inference. [Sample rules, costs and assumptions](FOLLOWUP.md#b3-option-replay).
+**Transfer test, 2024–25.** B3 values are reais per ETF unit. We applied the original 20 frozen simulation policies to 2,447 contract entries across 260 dates. At expiry all three tail-loss difference intervals include zero. With a planned exit after five sessions the implied-volatility delta had lower estimated loss. The unadjusted 20-date interval excludes zero but the 40-date interval includes it. Option and ETF spreads accounted for 69% of the network’s average tail loss on that horizon. Missing quotes delayed 71 exits. Hypothetical fills, a proxy for settlement and overlapping positions limit inference. [Sample rules, costs and assumptions](FOLLOWUP.md#b3-option-replay).
 
-**Currency replay.** The FX comparison uses 40 past-US fine-tunes, historical FX and synthetic options. A one-day delay reduced estimated savings to 11.10 points of the reference premium. The objective, training and comparator changed together.
+**Currency replay.** The FX comparison uses 40 past-US fine-tunes, historical FX and synthetic options. A one-day delay reduced the estimated tail-loss reduction to 11.10 points of the reference premium. The objective, training and comparator changed together.
 
 **The original outlier.** On 15 January 2015, two of the old networks sold everything in the worst CHF window. The third retained 0.699 units because of its wide band. The next day accounts for 2.88 extra reference premiums of loss in that window. [Daily trades](results/seed_trace.json) · [Full method, results and replication](FOLLOWUP.md) · [Interactive comparison](https://deep-hedging-lab.vercel.app/#tails) · [Tour](https://deep-hedging-lab.vercel.app/tour.html#tail)
+
+### B3 liquidity
+
+[Try the filters in the tour](https://deep-hedging-lab.vercel.app/tour.html#liquidity)
+
+We screened the option spread ((ask − bid) / midpoint) at the **previous close**. Tighter screens change which trades enter the sample. They cannot isolate the causal effect of liquidity. The full sample remains the reference.
+
+CVaR 95% in reais per ETF unit. Lower is better. Dates count distinct entry sessions. The last column is IV delta minus network with an exploratory 95% interval.
+
+| Exit | Max spread | Entries | Dates | Delta | IV delta | WW | Network | Difference [95% CI] |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Day 5 target | all | 2447 | 260 | 3.842 | 3.809 | 3.895 | 3.963 | -0.154 [-0.305, -0.011] |
+| Day 5 target | 30% | 2179 | 257 | 3.372 | 3.338 | 3.461 | 3.533 | -0.196 [-0.363, -0.029] |
+| Day 5 target | 20% | 1948 | 257 | 3.258 | 3.217 | 3.375 | 3.437 | -0.220 [-0.371, -0.042] |
+| Day 5 target | 10% | 1337 | 256 | 2.785 | 2.745 | 2.964 | 3.070 | -0.325 [-0.506, -0.133] |
+| Expiry | all | 2447 | 260 | 2.860 | 2.914 | 2.988 | 2.928 | -0.015 [-0.346, +0.178] |
+| Expiry | 30% | 2179 | 257 | 2.601 | 2.724 | 2.730 | 2.610 | +0.115 [-0.298, +0.306] |
+| Expiry | 20% | 1948 | 257 | 2.482 | 2.618 | 2.662 | 2.498 | +0.120 [-0.283, +0.296] |
+| Expiry | 10% | 1337 | 256 | 2.397 | 2.534 | 2.540 | 2.401 | +0.133 [-0.284, +0.301] |
+
+At the 10% cap, all three day-five intervals favor the classical rules. Every expiry interval includes zero. These nested comparisons use 2,000 paired 20-date block draws without multiplicity adjustment. [All differences](FOLLOWUP.md#prior-quote-liquidity-screen)
+
+**Missing ETF quotes can reverse rankings.** In the full sample, 207 expiry exits needed a proxy. WW moves from lowest to highest tail loss among the four policies when the assumed liquidation half-spread rises from 25 to 200 bp. The main case uses 100 bp. [Sensitivity table](FOLLOWUP.md#b3-sensitivity)
 
 ## Does specialization travel?
 
@@ -69,13 +98,13 @@ has them can run the same test locally (`--csv prices.csv`) or in the site, wher
 | GBM | 4.348 | 4.274 | 4.523 | 4.762 | −0.175 [−0.188, −0.164] |
 | Heston | 4.338 | 4.379 | 4.427 | 4.550 | −0.090 [−0.104, −0.076] |
 
-On these Merton paths the projection rule scored 5.582. The specialist saved $0.197 [0.174, 0.220] against it. Training changed both the mix of markets and quote noise. These unadjusted intervals condition on the fitted policies. Inconclusive comparisons do not establish equivalence. [Methods, execution stress and timings](FOLLOWUP.md#specialization-and-transfer) · [Tour chapter](https://deep-hedging-lab.vercel.app/tour.html#transfer)
+On these Merton paths the projection rule scored 5.582. The specialist reduced tail loss by $0.197 [0.174, 0.220] against it. Training changed both the mix of markets and quote noise. These unadjusted intervals condition on the fitted policies. Inconclusive comparisons do not establish equivalence. [Methods, execution stress and timings](FOLLOWUP.md#specialization-and-transfer) · [Tour chapter](https://deep-hedging-lab.vercel.app/tour.html#transfer)
 
 ### Six further transfer checks
 
-We kept the same two groups of five networks and generated 20,000 new paths per case. Each policy starts from Black–Scholes delta and learns band widths from hedging losses. These networks can also shift the centre. The table reports CVaR 95 in dollars per call. Positive savings favour the Merton specialist.
+We kept the same two groups of five networks and generated 20,000 new paths per case. Each policy starts from Black–Scholes delta and learns band widths from hedging losses. These networks can also shift the centre. The table reports CVaR 95 in dollars per call. Positive tail-loss reductions favour the Merton specialist.
 
-| Simulation | Volatility | Expected jumps/year | Broad | Specialist | Saving [95% interval] |
+| Simulation | Volatility | Expected jumps/year | Broad | Specialist | Tail-loss reduction [95% interval] |
 |---|---:|---:|---:|---:|---:|
 | Merton | 20% | 8 | 5.608 | 5.445 | +0.163 [+0.126, +0.200] |
 | Merton | 20% | 4 | 5.115 | 5.007 | +0.108 [+0.079, +0.138] |
@@ -135,20 +164,20 @@ These descriptive estimates reuse the 20,000-path transfer samples for Merton an
 
 Against the adaptive projection in Merton, the specialist **increased mean loss by $0.0170** but **reduced CVaR 99% by $0.3324** per call. The latter gap was $1.0124 against WW. These five-network comparisons use a different sample and tail threshold from the registered test.
 
-Savings in USD per call equal benchmark minus network. Positive values favor the network. Brackets give individual 95% confidence intervals from 2,000 paired path resamples. These exploratory intervals cover simulation noise with fixed policies. They exclude retraining uncertainty and have no adjustment for multiple comparisons.
+Loss reductions in USD per call equal benchmark minus network. Positive values favor the network. Brackets give individual 95% confidence intervals from 2,000 paired path resamples. These exploratory intervals cover simulation noise with fixed policies. They exclude retraining uncertainty and have no adjustment for multiple comparisons.
 
-| Market | Benchmark | Network | Mean saving [95% CI] | CVaR 99% saving [95% CI] |
+| Market | Benchmark | Network | Mean loss reduction [95% CI] | CVaR 99% reduction [95% CI] |
 |---|---|---|---:|---:|
-| Merton | WW | Generalist | -0.00433 [-0.01111, +0.00221] | +0.81803 [+0.71183, +0.93008] |
-| Merton | WW | Specialist | -0.00169 [-0.01119, +0.00783] | +1.01238 [+0.86432, +1.16723] |
-| Merton | Adaptive projection | Generalist | -0.01962 [-0.02515, -0.01375] | +0.13804 [+0.02458, +0.25274] |
-| Merton | Adaptive projection | Specialist | -0.01698 [-0.02209, -0.01185] | +0.33238 [+0.22554, +0.44626] |
-| Rough Bergomi | WW | Generalist | -0.00919 [-0.01543, -0.00277] | +0.25099 [+0.14534, +0.35922] |
-| Rough Bergomi | WW | Specialist | -0.00666 [-0.01438, +0.00152] | +0.85535 [+0.75157, +0.96155] |
-| GBM | WW | Generalist | -0.01239 [-0.01634, -0.00820] | +0.09589 [+0.05365, +0.13829] |
-| GBM | WW | Specialist | -0.01876 [-0.02419, -0.01307] | +0.00185 [-0.03779, +0.04083] |
-| Heston | WW | Generalist | -0.00806 [-0.01210, -0.00389] | +0.59531 [+0.54767, +0.64100] |
-| Heston | WW | Specialist | -0.00924 [-0.01463, -0.00353] | +0.45433 [+0.40217, +0.50751] |
+| Merton | WW | Generalist | -0.004 [-0.011, +0.002] | +0.818 [+0.712, +0.930] |
+| Merton | WW | Specialist | -0.002 [-0.011, +0.008] | +1.012 [+0.864, +1.167] |
+| Merton | Adaptive projection | Generalist | -0.020 [-0.025, -0.014] | +0.138 [+0.025, +0.253] |
+| Merton | Adaptive projection | Specialist | -0.017 [-0.022, -0.012] | +0.332 [+0.226, +0.446] |
+| Rough Bergomi | WW | Generalist | -0.009 [-0.015, -0.003] | +0.251 [+0.145, +0.359] |
+| Rough Bergomi | WW | Specialist | -0.007 [-0.014, +0.002] | +0.855 [+0.752, +0.962] |
+| GBM | WW | Generalist | -0.012 [-0.016, -0.008] | +0.096 [+0.054, +0.138] |
+| GBM | WW | Specialist | -0.019 [-0.024, -0.013] | +0.002 [-0.038, +0.041] |
+| Heston | WW | Generalist | -0.008 [-0.012, -0.004] | +0.595 [+0.548, +0.641] |
+| Heston | WW | Specialist | -0.009 [-0.015, -0.004] | +0.454 [+0.402, +0.508] |
 
 ## Reading the original results
 

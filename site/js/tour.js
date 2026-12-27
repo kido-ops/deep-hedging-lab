@@ -1,4 +1,4 @@
-import { tailBars, stressChart, renderClassics, renderRisk } from "./tails.js";
+import { renderLiquidity, tailBars, stressChart, renderClassics, renderRisk } from "./tails.js";
 // Guided tour: one idea per chapter, in plain language, every number read from the study files.
 // Chapters 1-4 tell one continuous story on the same simulated path: you sold an option →
 // delta hedging → the classical no-trade band → the band the network learned.
@@ -97,6 +97,7 @@ const worstRegret = (t) => Math.max(...MS.map((e) => cx(t, e).nn.price - cx(t, e
 const safest = () => ["gbm", "heston", "merton", "mixture"].sort((a, b) => worstRegret(a) - worstRegret(b))[0];
 
 // ---------- chapters ----------
+const quick = new URLSearchParams(location.search).get("quick") === "1";
 const SLIDES = [
   { id: "start", cover: true, chap: "Start", title: "How a neural network learns when not to trade" },
   {
@@ -191,9 +192,16 @@ const SLIDES = [
   {
     id: "tail", chap: "Worst losses", title: "What happens on bad days?", when: () => !!follow,
     body: () => `<p>A strategy can do well most days and still suffer a few huge losses. We retrained 20 networks to focus on the worst 5% and traded their average position.</p>
-      <p>Loss fell 0.66% against a fixed rule in the planned test. Two groups of 20 showed no clear advantage over a rule tailored to jumps. Shorter bars are better within each chart.</p>`,
+      <p>Average loss in the worst 5% fell 0.66% against a fixed rule in the planned test. Two groups of 20 showed no clear advantage over a rule tailored to jumps. Shorter bars are better within each chart.</p>`,
     take: () => `On Brazilian quotes we found no clear winner at expiry. A rule using option prices looked better for early exits, but the evidence depended on how we grouped dates. Trades are hypothetical.`,
     visual: "tail",
+  },
+  {
+    id: "liquidity", chap: "Liquidity", title: "Does a tighter spread help?",
+    body: () => `<p>The spread is the gap between buying and selling prices. We divided yesterday’s closing gap by the midpoint. Try a 10% limit and switch the exit date.</p>
+      <p>For the five-day target the network had higher severe losses than all three rules at that limit. At expiry the differences were uncertain. The filter changes which contracts qualify.</p>`,
+    take: () => "Missing prices matter too. For 207 exits at expiry we had to estimate trading costs. In the full sample, raising that estimate from 0.25% to 2% moved the classic WW band from first to last.",
+    visual: "liquidity",
   },
   {
     id: "transfer", chap: "Specialization", title: "Does practice travel?",
@@ -237,13 +245,14 @@ function renderCover(dir) {
   $("t-stage").innerHTML = `
     <section class="t-slide t-cover ${dir < 0 ? "in-left" : ""}" aria-label="Guided tour: start page">
       <div class="t-copy">
-        <div class="t-kicker"><span class="pill">Guided tour</span>${ch.length} short chapters · about 2 minutes</div>
+        <div class="t-kicker"><span class="pill">Guided tour</span>${ch.length} chapters</div>
         <h1 class="t-hero">How a neural network learns when <em>not</em> to trade.</h1>
         <p class="t-lede">A network trained in a market with jumps reduced severe losses in that simulation. In other markets the results varied. Every
           <button type="button" class="term" data-def="tour">dotted word</button> has a short definition.</p>
         <div class="t-cover-cta">
           <button type="button" class="t-start" id="t-start">Start the tour <span class="arr" aria-hidden="true">→</span></button>
-          <a href="index.html">or skip to the full study</a>
+          <a href="${quick ? "tour.html" : "tour.html?quick=1"}">${quick ? "Full tour" : "Six-chapter overview"}</a>
+          <a href="index.html">Explore the lab</a>
         </div>
         <p class="t-keys"><kbd>←</kbd><kbd>→</kbd> to move between chapters · <kbd>Esc</kbd> to leave</p>
       </div>
@@ -290,7 +299,7 @@ function drawVisual(S, animate) {
   const vis = $("t-vis");
   if (S.scene) return storyVisual(vis, S, animate && !reduced);
   if (!vis) return;
-  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, transfer: transferVisual, risk: el => renderRisk(el, follow.risk), classics: el => renderClassics(el, follow.stress), stress: el => { el.innerHTML = stressChart(follow.stress); }, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
+  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, liquidity: el => renderLiquidity(el, follow.b3), transfer: transferVisual, risk: el => renderRisk(el, follow.risk), classics: el => renderClassics(el, follow.stress), stress: el => { el.innerHTML = stressChart(follow.stress); }, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
 }
 
 const stacked = () => matchMedia("(max-width: 960px), (max-height: 640px)").matches;
@@ -585,9 +594,10 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=risk9").then(r=>r.json())]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=liq10").then(r=>r.json())]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
+  if (quick) slides = slides.filter(s => ["start","sold","delta","band","network","tail","liquidity"].includes(s.id));
   bindNav();
   const k = slides.findIndex((s) => `#${s.id}` === location.hash);
   render(k >= 0 ? k : 0);

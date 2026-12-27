@@ -85,9 +85,9 @@ export function renderClassics(host, stress) {
       <strong>Average loss in the worst 5% · $ per call</strong>
       ${rows.map(([name,score,ci])=>`<div class="classic-score">
         <span>${name}</span><b>${fixed(score)}</b>
-        ${ci ? `<small>Savings ${fmt(ci)}</small>` : ""}
+        ${ci ? `<small>Tail-loss reduction ${fmt(ci)}</small>` : ""}
       </div>`).join("")}
-      <small>Lower loss is better. Positive savings favour the specialist. Brackets show unadjusted 95% paired intervals.</small>`;
+      <small>Lower loss is better. Positive reductions favour the specialist. Brackets show unadjusted 95% paired intervals.</small>`;
   }
   select.addEventListener("change",update);
   update();
@@ -98,7 +98,7 @@ export function stressChart(stress) {
   const left = Math.min(0, ...rows.map(r => r.saving[1])) - 0.025;
   const right = Math.max(0, ...rows.map(r => r.saving[2])) + 0.025;
   const x = v => 100 * (v - left) / (right - left);
-  return `<div class="stress-chart"><strong>Reduction in tail loss · $ per call</strong><br><small>The vertical tick marks zero savings.</small>
+  return `<div class="stress-chart"><strong>Reduction in tail loss · $ per call</strong><br><small>The vertical tick marks zero difference.</small>
     ${rows.map(({model,vol,rate,saving:[v,lo,hi]}) => {
       const name = model === "merton" ? `Merton · ${rate}/yr · ${Math.round(vol*100)}%` : "Rough Bergomi · 20%";
       return `<div class="stress-case"><span>${name}</span><b>${signed(v)}</b>
@@ -118,6 +118,28 @@ export function tailBars(data, caseName="expiry_lag1_spread",compact=false) {
     bars(caseName.startsWith("expiry") ? "BOVA11 · at expiry" : "BOVA11 · target exit day 5",[["BS delta",b.delta.es],["Delta · implied vol",b.iv.es],...(compact ? [] : [["Classic band",b.ww.es]]),["20 networks together",b.ensemble.es]],"R$");
 }
 
+export function renderLiquidity(host, b) {
+  if (host.querySelector("[data-cap]")) return;
+  host.innerHTML = `<div class="risk-view liquidity">
+    <label>Prior spread <select data-cap><option value="all">All entries</option>
+      <option value="30">Up to 30%</option><option value="20">Up to 20%</option><option value="10">Up to 10%</option></select></label>
+    <label>Exit <select data-exit><option value="">Day 5 target</option><option value="expiry_">Expiry</option></select></label>
+    <div aria-live="polite"></div></div>`;
+  const cap = host.querySelector("[data-cap]"), exit = host.querySelector("[data-exit]");
+  function update() {
+    const r = b[exit.value+"liquidity"][cap.value];
+    const names = {delta:"Delta",iv:"IV delta",ww:"WW",ensemble:"Network"};
+    host.querySelector("[aria-live]").innerHTML = `
+      <strong>${r.entries.toLocaleString("en-US")} entries · ${r.dates} dates</strong>
+      <table><caption>Average of the worst ${r.tail} losses · R$ per unit</caption>
+      <thead><tr><th>Hedge</th><th>Loss</th><th>Minus network [95% CI]</th></tr></thead>
+      <tbody>${Object.entries(names).map(([key,name])=>`<tr><th scope="row">${name}</th><td>${fixed(r.scores[key])}</td><td>${key==="ensemble" ? "Reference" : fmt(r.intervals[key])}</td></tr>`).join("")}</tbody></table>
+      <small>Negative favors the classical hedge. Each interval uses 2,000 paired resamples in blocks of 20 entry dates. No adjustment for multiple comparisons.</small>`;
+  }
+  cap.onchange = exit.onchange = update;
+  update();
+}
+
 export function renderTails(host,data) {
   if (!data) return;
   const {primary:p,fx,b3:b,state} = data;
@@ -127,7 +149,7 @@ export function renderTails(host,data) {
   host.innerHTML = `<div class="eyebrow">Follow-up · 20 independent training runs</div>
     <h3>How bad were the worst 5% of losses?</h3>
     <p>CVaR averages the losses in that worst 5% for each strategy. Lower is better. We averaged the share positions before charging trading costs. Each chart starts at zero and has its own scale.</p>
-    <div class="tail-layout"><div><p><strong>Registered simulation.</strong> ${conclusion(p)} Savings per call on 100,000 new paths were ${fmt(p.saving)} dollars (95% paired interval). Individual networks scored $${fixed(Math.min(...scores))} to $${fixed(Math.max(...scores))}. We selected the rule on separate paths. In a second, exploratory test neither group of 20 showed a clear gain over an adaptive rule.</p>
+    <div class="tail-layout"><div><p><strong>Registered simulation.</strong> ${conclusion(p)} Tail-loss reduction per call on 100,000 new paths were ${fmt(p.saving)} dollars (95% paired interval). Individual networks scored $${fixed(Math.min(...scores))} to $${fixed(Math.max(...scores))}. We selected the rule on separate paths. In a second, exploratory test neither group of 20 showed a clear gain over an adaptive rule.</p>
     <p><strong>Transfer to Brazilian options.</strong> The same networks faced real BOVA11 quotes and interest on borrowed cash. We model selling at the bid and either paying the payoff at expiry or buying back at the ask from day five. These hypothetical trades overlap across ${b.dates} dates in 2024–25.</p>
     <p>Of ${b.selected} candidates, ${b.selected-b.entry_available} lacked entry quotes and ${b.cutoff} expired beyond the data. We kept all ${b.complete} remaining trades. ${b.missing_five} had to wait beyond day five. Without ETF quotes, we pause rebalancing and estimate exit costs. The implied volatility rule uses option quotes to estimate how much prices might move.</p>
     <fieldset><legend>Explore the transfer test</legend>
@@ -135,6 +157,11 @@ export function renderTails(host,data) {
     <label><input type="checkbox" checked data-lag> Use the prior close for hedge decisions</label>
     <label><input type="checkbox" checked data-spread> Cross the quoted spreads</label></fieldset></div>
     <div class="tail-output" aria-live="polite"></div></div>
+    <p><strong>Missing prices can reverse rankings.</strong> In the full sample, 207 ETF exits at expiry lacked quotes. Raising the assumed exit half-spread from 0.25% to 2% moved Whalley–Wilmott (WW) from lowest to highest tail loss. We use 1% as the reference.</p>
+    <details id="liquidity"><summary>Do tighter option spreads change the outcome?</summary>
+    <div class="tail-layout"><div><p>Screen by the previous closing gap between option ask and bid, divided by their midpoint. This separate comparison always uses prior signals and quoted spreads, independent of the switches above.</p>
+    <p>At 10% or less, the network lost more in the worst 5% than all three rules at the day-five target. At expiry, every interval included zero. IV delta uses volatility inferred from option prices.</p>
+    <p>These exploratory groups overlap. Different contracts qualify at each cutoff. A tight spread yesterday does not guarantee a trade today.</p></div><div data-liquidity></div></div></details>
     <details><summary>What changes when we specialize the training?</summary>
     <p>Five networks and five four-parameter bands around Black–Scholes delta trained under each recipe. Each fit used 600 updates. We traded the mean positions within each group. Each row uses 50,000 fresh paths. Lower dollar loss is better.</p>
     <div class="scroll"><table><thead><tr><th>Market</th><th>Broad net</th><th>Broad band</th><th>Jump net</th><th>Jump band</th></tr></thead><tbody>
@@ -152,7 +179,7 @@ export function renderTails(host,data) {
     <p>These exploratory checks reuse the six sets of paths below. Intervals hold all fits fixed. <a href="tour.html#classics">Guided comparison</a></p></div>
     <div data-classic-host></div></div></details>
     <details id="stress"><summary>Six more tests of the Merton specialist</summary>
-    <div class="tail-layout"><div><p>We kept both groups of five networks fixed. Each test uses 20,000 fresh paths. Positive savings mean the specialist had lower average loss in the worst 5%. The dot marks the estimate and the line shows an unadjusted paired interval.</p>
+    <div class="tail-layout"><div><p>We kept both groups of five networks fixed. Each test uses 20,000 fresh paths. Positive reductions mean the specialist had lower average loss in the worst 5%. The dot marks the estimate and the line shows an unadjusted paired interval.</p>
     <p>Merton labels give the expected jumps per year and annual volatility. We include every path, even when no jump occurs. At 30% volatility the interval crosses zero.</p>
     <p>The biggest observed reduction came in Rough Bergomi, a continuous model with irregular volatility. Neither group trained on it. This result alone cannot explain what the networks learned.</p>
     <p><a href="tour.html#stress">Open the guided explanation</a> · <a href="https://github.com/kido-ops/deep-hedging-lab/blob/main/results/transfer_stress.json">Full estimates</a></p></div>
@@ -160,7 +187,7 @@ export function renderTails(host,data) {
     <details><summary>Does a simpler rule catch up?</summary>
     <p>On 100,000 separate simulated paths, we compared two groups of 20 networks with a four-parameter rule tuned directly for the worst 5%. Its four parameters control widths around a model-based hedge that knows the jump distribution. The networks trained on mixed markets. Lower loss is better.</p>
     <p>Fixed band $${fixed(c.constant)} · Adaptive band $${fixed(c.adaptive)} · First group $${fixed(c.groups[20][0])} · New group $${fixed(c.groups[20][1])}.</p>
-    <p>Savings against the adaptive rule with 95% intervals were ${fmt(c.saving_100)} and ${fmt(c.saving_120)} dollars. These exploratory intervals hold the fits fixed. Two groups cannot establish training reliability.</p></details>
+    <p>Tail-loss reductions against the adaptive rule with 95% intervals were ${fmt(c.saving_100)} and ${fmt(c.saving_120)} dollars. These exploratory intervals hold the fits fixed. Two groups cannot establish training reliability.</p></details>
     <details><summary>All 20 runs and the combined position</summary>
     <p>Each seed starts a different network. The FX column uses the corresponding networks after training on earlier US returns. Trading the average position can change both costs and which losses fall into the worst 5%.</p>
     <div class="scroll"><table><thead><tr><th>Run</th><th>Jumps ($)</th><th>FX (% of premium)</th></tr></thead><tbody>
@@ -179,14 +206,15 @@ export function renderTails(host,data) {
     const selected=b[key].ensemble, t=selected.tail, paired=b[prefix+"paired_vs_ensemble"];
     host.querySelector(".tail-output").innerHTML = tailBars(data,key) +
       `<p class="hint">Network losses in its worst 5% (R$ per unit) · hedge and option revaluation ${fixed(t.mark)}, option spread ${fixed(t.option)}, ETF spread ${fixed(t.etf)}, financing ${fixed(t.funding)}. Each strategy has its own worst cases.</p>` +
-      (key.endsWith("lag1_spread") ? `<p class="hint">Savings vs delta ${fmt(paired.delta)}, vs implied-volatility delta ${fmt(paired.iv)}, vs classic band ${fmt(paired.ww)}. Exploratory 95% intervals in reais. ${prefix ? "All include zero." : "The 20-date interval favours implied-volatility delta. The 40-date interval includes zero."}</p>` : '<p class="hint">Sensitivity only. Same-close signals and midpoint trades can be optimistic.</p>');
+      (key.endsWith("lag1_spread") ? `<p class="hint">Tail-loss reduction vs delta ${fmt(paired.delta)}, vs implied-volatility delta ${fmt(paired.iv)}, vs classic band ${fmt(paired.ww)}. Exploratory 95% intervals in reais. ${prefix ? "All include zero." : "The 20-date interval favours implied-volatility delta. The 40-date interval includes zero."}</p>` : '<p class="hint">Sensitivity only. Same-close signals and midpoint trades can be optimistic.</p>');
     if (key.endsWith("lag1_spread")) {
       const blocks=b[prefix+"blocks"];
-      host.querySelector(".tail-output").insertAdjacentHTML("beforeend",`<details><summary>How sensitive is this comparison?</summary><p>Nearby entries share price moves. We resampled consecutive dates together. Savings against implied-volatility delta in reais with 95% intervals</p>
+      host.querySelector(".tail-output").insertAdjacentHTML("beforeend",`<details><summary>How sensitive is this comparison?</summary><p>Nearby entries share price moves. We resampled consecutive dates together. Tail-loss reductions against implied-volatility delta in reais with 95% intervals</p>
       ${Object.entries(blocks).map(([k,x])=>`<p class="hint">${k} dates · ${fmt(x.iv)}</p>`).join("")}
       <p>Forced exits without ETF quotes affected ${b[prefix+"missing_unwind"]} observations. Across assumed half-spreads of 0.25% to 2%, network tail loss ranged from R$${fixed(selected.unwind_bp[25])} to R$${fixed(selected.unwind_bp[200])}. The main case uses 1%.</p></details>`);
     }
   };
+  renderLiquidity(host.querySelector("[data-liquidity]"), b);
   renderRisk(host.querySelector("[data-risk-host]"), data.risk);
   renderClassics(host.querySelector("[data-classic-host]"), data.stress);
   host.addEventListener("change", e => {

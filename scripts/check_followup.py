@@ -19,23 +19,55 @@ def check():
     assert fx["cases"]["base"]["interval"][0] == fx["cases"]["base"]["saving"]
     assert b["selected"] >= b["entry_available"] >= b["complete"] > 0
     for k, v in b["paired_vs_ensemble"].items():
-        assert math.isclose(v[0], b["lag1_spread"][k]["es"] - b["lag1_spread"]["ensemble"]["es"])
+        assert math.isclose(
+            v[0], b["lag1_spread"][k]["es"] - b["lag1_spread"]["ensemble"]["es"]
+        )
     assert b["complete"] + b["cutoff"] == b["entry_available"]
     for prefix in ("", "expiry_"):
         for row in b[prefix + "lag1_spread"].values():
             assert math.isclose(sum(row["tail"].values()), row["es"])
+        blocks = b[prefix + "blocks"]
+        assert blocks["20"] == b[prefix + "paired_vs_ensemble"]
+        assert set(blocks) == {"5", "10", "20", "40", "60"}
+        for row in b[prefix + "lag1_spread"].values():
+            assert math.isclose(row["unwind_bp"]["100"], row["es"])
+    for m, case in site["matched"].items():
+        scores = case["scores"]
+        assert math.isclose(
+            case["specialization"][0], scores["wide_net"] - scores["special_net"]
+        )
+        for key in ("wide", "special"):
+            assert math.isclose(
+                case["savings"][key][0], scores[key + "_band"] - scores[key + "_net"]
+            )
+        for key in ("ww", "delta"):
+            value, low, high = site["ratios"][m][key]
+            assert low < value < high
     c = site["challenge"]
     for size, values in c["groups"].items():
         assert len(values) * int(size) == 40
     for i, value in enumerate(c["groups"]["20"]):
-        assert math.isclose(c["adaptive"] - value, c[f"saving_{100+20*i}"][0])
+        assert math.isclose(c["adaptive"] - value, c[f"saving_{100 + 20 * i}"][0])
     out = ROOT / "models/cvar"
     logs = [json.loads((out / f"{seed}.json").read_text()) for seed in expected]
     assert len({log["source_hash"] for log in logs}) == 1
     for key, steps in (("wide", 600), ("1990", 250), ("2010", 250)):
-        assert all(log[key][-1][0] == steps and all(math.isfinite(l) for _, l in log[key]) for log in logs)
-        assert len({hashlib.sha256((out / f"{key}_{i}.pt").read_bytes()).digest() for i in expected}) == 20
-    print("Verified original fits and replication scores, 18 references, paired differences and website data.")
+        assert all(
+            log[key][-1][0] == steps and all(math.isfinite(l) for _, l in log[key])
+            for log in logs
+        )
+        assert (
+            len(
+                {
+                    hashlib.sha256((out / f"{key}_{i}.pt").read_bytes()).digest()
+                    for i in expected
+                }
+            )
+            == 20
+        )
+    print(
+        "Verified original fits and replication scores, 18 references, paired differences and website data."
+    )
 
 
 if __name__ == "__main__":

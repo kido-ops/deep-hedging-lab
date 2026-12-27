@@ -268,8 +268,9 @@ def run(folder):
                 fee = ((ask - bid) / 2 + np.where(h == end, 0, (b - a) / 2)) * spread
                 results, losses = {}, {}
                 for key, u in units.items():
+                    actual = suspend(u, good[ix]) if pause else u
                     parts = ledger(
-                        suspend(u, good[ix]) if pause else u,
+                        actual,
                         mids[ix],
                         halves[ix] * spread,
                         daily[ix],
@@ -293,13 +294,29 @@ def run(folder):
                             for y in (2024, 2025)
                         },
                     }
+                    if lag and spread and pause:
+                        # Only forced unwinds use the fallback in this policy.
+                        notional = (
+                            abs(actual[np.arange(n), h - 1])
+                            * mids[j + h]
+                            * (~good[j + h])
+                        )
+                        results[key]["unwind_bp"] = {
+                            str(bp): es(loss + (bp - 100) * 0.0001 * notional)
+                            for bp in (25, 50, 100, 200)
+                        }
                 prefix = ("" if name == "five" else "expiry_") + (
                     "" if pause else "proxy_"
                 )
                 out[prefix + f"lag{lag}_" + ("spread" if spread else "mid")] = results
                 if lag and spread and pause:
                     out[prefix + "missing_unwind"] = int((~good[j + h]).sum())
-                    out[prefix + "paired_vs_ensemble"] = date_intervals(dates, losses)
+                    blocks = {
+                        str(k): date_intervals(dates, losses, k)
+                        for k in (5, 10, 20, 40, 60)
+                    }
+                    out[prefix + "blocks"] = blocks
+                    out[prefix + "paired_vs_ensemble"] = blocks["20"]
     return out
 
 

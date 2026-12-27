@@ -14,7 +14,7 @@ const MODEL = { gbm: "GBM", merton: "Merton jumps", heston: "Heston", mixture: "
 const N = {
   naked: "Unhedged", delta: "BS delta", leland: "Leland", ww: "Whalley-Wilmott", ww_tuned: "WW, tuned width", ww_oracle: "WW, tuned on this market",
   distilled: "Two-line rule", distilled_common: "Two-line rule (one for all)", nn: "Neural band", nn_10: "Neural band, 10 seeds", nn_mix: "Neural band, mixture",
-  optimal: "Exact optimum", nn_gbm: "Network (GBM)", nn_heston: "Network (Heston)", nn_merton: "Network (jumps)", nn_mixture: "Network (mixture)",
+  optimal: "Finite-grid benchmark", nn_gbm: "Network (GBM)", nn_heston: "Network (Heston)", nn_merton: "Network (jumps)", nn_mixture: "Network (mixture)",
   adv: "Network (adversarial)", rv_mix: "Network +RV (mixture)", double: "Tuned double band", fx: "Neural band, trained on these costs",
   fx2: "Two-band network", kmk: "KMK band (sees variance)", dv: "Delta-vega, daily", dv_tuned: "Delta-vega, tuned band", vs: "Two-instrument network",
 };
@@ -47,11 +47,11 @@ export function renderAdvanced(host, A) {
   <p><button class="btn btn-sm" id="adv-all" aria-pressed="false">Open all</button></p>
 
   <h3 id="adv-optimum">1. How close to the grid benchmark?</h3>
-  <p>Under Black-Scholes dynamics we approximate the optimal strategy: exponential utility makes the problem separate from wealth, and dynamic
+  <p>Under Black-Scholes dynamics we solve a finite-grid problem: exponential utility makes the problem separate from wealth, and dynamic
   programming on a (price, position) grid gives the grid-optimal no-trade band and price (Hodges and Neuberger 1989, solved numerically as in
-  Clewlow and Hodges 1997). The grid price and a Monte Carlo replay of the optimal band on the evaluation paths agree to the third decimal.
-  That turns "beats the formula" into a share: of the improvement over Whalley-Wilmott that is possible at all, how much does each hedger get?</p>
-  <p class="callout">At ${bp(main.cost)} the network captures <strong>${pct(cap)}</strong> of the possible improvement over Whalley-Wilmott${cap10 != null ? ` (${pct(cap10)} averaging ten seeds)` : ""};
+  Clewlow and Hodges 1997). The grid price and a Monte Carlo replay of the grid band on the evaluation paths agree to the third decimal.
+  That turns "beats the formula" into a share: of the improvement over Whalley-Wilmott observed for the grid policy, how much does each hedger get?</p>
+  <p class="callout">At ${bp(main.cost)} the network captures <strong>${pct(cap)}</strong> of the grid’s observed improvement over Whalley-Wilmott${cap10 != null ? ` (${pct(cap10)} averaging ten seeds)` : ""};
   the tuned-width formula captures ${pct(main.capture.ww_tuned)}.</p>
   <figure>
     <div class="seg" id="ab-day" role="group" aria-label="Days to expiry">${O.bands.map((b, i) => `<button data-v="${i}" aria-pressed="${i === 1}">${b.days_left} days left</button>`).join("")}</div>
@@ -127,14 +127,13 @@ export function renderAdvanced(host, A) {
   <p class="hint" id="ta-sym-note"></p>` : ""}
   ${A.heston_optimum && A.heston_optimum.rows?.length ? `
   <h3 id="adv-hopt">11. The grid benchmark when volatility moves</h3>
-  <p>Question 1 measured the gap to perfection in the calm market only. Under Heston the optimum can also be computed, by the same
+  <p>The Heston benchmark extends the calm-market grid using the same
   dynamic programming with the variance as a second state (a grid of 601 prices × 41 variances × 241 positions, two-dimensional
-  Gauss-Hermite expectations). This optimum <em>observes the variance</em>, as the Kallsen–Muhle-Karbe band does, so up to discretisation error no hedger should
-  beat it. Its policy is replayed on the study's simulated paths; the grid's own price runs about 0.02 higher because the grid steps the variance
+  Gauss-Hermite expectations). This grid policy <em>observes the variance</em>, as the Kallsen–Muhle-Karbe band does. Discretisation can change the ranking. Its policy is replayed on the study's simulated paths; the grid's own price runs about 0.02 higher because the grid steps the variance
   more coarsely than the simulator, so the comparison uses the replayed price.
   To separate what is missing, a network was also trained that sees the variance (fed √v in place of the realised-vol input).</p>
-  ${A.heston_optimum.bands ? `<canvas id="ab-hopt" role="img" aria-label="Optimal no-trade band at three variance levels"></canvas><div class="legend" id="ab-hopt-leg"></div>
-  <p class="hint">The optimal no-trade band 15 days before expiry at 10 bp, for three levels of today's volatility √v, against the band of the network,
+  ${A.heston_optimum.bands ? `<canvas id="ab-hopt" role="img" aria-label="Grid no-trade band at three variance levels"></canvas><div class="legend" id="ab-hopt-leg"></div>
+  <p class="hint">The grid no-trade band 15 days before expiry at 10 bp, for three levels of today's volatility √v, against the band of the network,
   which never sees v and so has one band for all three. Shares held, by stock price.</p>` : ""}
   <div class="scroll"><table id="ta-hopt"></table></div>
   <p class="hint" id="ta-hopt-note"></p>` : ""}
@@ -172,7 +171,7 @@ export function renderAdvanced(host, A) {
       bands: [{ x: S, lo: rel("opt_lo"), hi: rel("opt_hi"), color: C.opt + "26", name: "Optimal band" }],
       series, xLabel: "stock price", yLabel: "shares minus delta", yFmt: (v) => v.toFixed(2), tipFmt: (v) => v.toFixed(3), tipTitle: (v) => `S = ${v.toFixed(1)}`, zeroLine: true,
     });
-    legend($("#ab-leg"), [{ label: "Exact optimum", color: C.opt, area: true }, { label: "Neural band (seed 0)", color: C.nn }, { label: "Whalley-Wilmott", color: C.ww, dash: true }]);
+    legend($("#ab-leg"), [{ label: "Finite-grid benchmark", color: C.opt, area: true }, { label: "Neural band (seed 0)", color: C.nn }, { label: "Whalley-Wilmott", color: C.ww, dash: true }]);
   };
   $("#ab-day").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -184,7 +183,7 @@ export function renderAdvanced(host, A) {
     ["delta", "ww", "ww_tuned", "distilled", "nn", "nn_10", "nn_mix", "optimal"],
     [{ h: "Grid price", cell: (r) => `<td class="num">${f(r.grid_price)}</td>` },
       { h: "Network's share of the possible gain", cell: (r) => `<td class="num">${pct(r.capture.nn)}</td>` },
-      { h: "Network minus optimum", cell: (r) => (r.tests.nn_vs_optimal ? `<td class="num">${f(r.tests.nn_vs_optimal.d[0])} [${f(r.tests.nn_vs_optimal.d[1])}, ${f(r.tests.nn_vs_optimal.d[2])}]</td>` : "<td>–</td>") }]);
+      { h: "Network minus grid", cell: (r) => (r.tests.nn_vs_optimal ? `<td class="num">${f(r.tests.nn_vs_optimal.d[0])} [${f(r.tests.nn_vs_optimal.d[1])}, ${f(r.tests.nn_vs_optimal.d[2])}]</td>` : "<td>–</td>") }]);
 
   // 2. rough
   tbl($("#ta-rough"), { head: "<th>Cost</th>", list: A.rough, cells: (r) => `<td>${bp(r.cost)}</td>` },
@@ -293,7 +292,7 @@ export function renderAdvanced(host, A) {
   // 11. Heston optimum
   if (A.heston_optimum && A.heston_optimum.rows?.length) {
     const H = A.heston_optimum;
-    Object.assign(N, { kmk: "KMK band (sees v)", nn_sv: "Network that sees v", optimal: "Exact optimum (sees v)" });
+    Object.assign(N, { kmk: "KMK band (sees v)", nn_sv: "Network that sees v", optimal: "Finite-grid benchmark (sees v)" });
     tbl($("#ta-hopt"), { head: "<th>Cost</th>", list: H.rows, cells: (r) => `<td>${bp(r.cost)}</td>` },
       ["ww", "ww_tuned", "kmk", "nn", "nn_sv", "optimal"],
       [{ h: "Grid price", cell: (r) => `<td class="num">${f(r.grid_price)}</td>` },
@@ -387,7 +386,7 @@ function answers(A) {
   const wins = (rows, k) => { const t = rows.filter((r) => r.tests[k]); return `${t.filter((r) => sv(r, k).good).length} of ${t.length}`; };
   const rng = (v) => (pct(Math.min(...v)) === pct(Math.max(...v)) ? pct(v[0]) : `${pct(Math.min(...v)).replace("%", "")}–${pct(Math.max(...v))}`);
   const F = {
-    "adv-optimum": () => { const m = at(A.optimum.rows); return `Very close: it takes ${pct(m.capture.nn)} of the improvement that is possible at all; the tuned formula takes ${pct(m.capture.ww_tuned)}.`; },
+    "adv-optimum": () => { const m = at(A.optimum.rows); return `Very close: it takes ${pct(m.capture.nn)} of the improvement observed for the grid policy; the tuned formula takes ${pct(m.capture.ww_tuned)}.`; },
     "adv-rough": () => { const s = sv(at(A.rough), "nn_mixture_vs_ww"); return `The network trained on a mix of markets still saves ${f(s.v, 2)} against the classic band${verdict(s)}.`; },
     "adv-digital": () => `The network is significantly cheaper than the tuned classic band in ${wins(A.digital, "nn_vs_ww_tuned")} settings.`,
     "adv-fixed": () => `A network with two bands is significantly cheaper than the tuned classical double band in ${wins(A.fixed_costs, "fx2_vs_double")} settings.`,

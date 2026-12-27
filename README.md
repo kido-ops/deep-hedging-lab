@@ -4,7 +4,7 @@
 
 **Does a neural hedger beat Black-Scholes delta and Whalley-Wilmott, and what happens when it is trained on the wrong model?**
 
-**Main finding.** A 20-network hedge reduced average tail loss by 0.66% against a fixed-width jump hedge in the registered test. Neither of two independently trained ensembles showed a clear advantage against an adaptive four-parameter rule in a separate exploratory test. Brazilian option quotes also showed no clear neural advantage. [Results](#new-study--mean-loss-in-the-worst-5)
+**Main finding.** A 20-network hedge reduced average tail loss by 0.66% against a fixed-width jump hedge in the registered test. Neither of two independently trained ensembles showed a clear advantage against an adaptive four-parameter rule in a separate exploratory test. The rule uses the known jump distribution. A new Merton specialist beat that rule in a separate replay but transferred poorly to two other simulators. Brazilian option quotes showed no consistent neural advantage. [Results](#new-study--mean-loss-in-the-worst-5)
 
 A systematic study of hedging a short European call (and a call spread) under proportional transaction costs, Merton jumps
 and Heston stochastic volatility. It asks four questions a quant would ask of any neural hedger:
@@ -53,11 +53,23 @@ has them can run the same test locally (`--csv prices.csv`) or in the site, wher
 
 **A stronger comparison, exploratory.** On 100,000 other jump paths the fixed band scored 5.6324, a four-parameter band fitted directly to CVaR scored 5.5908 and the two independently trained groups of 20 scored 5.5944 and 5.5957. Savings against the adaptive band were -0.004 [-0.022, +0.014] and -0.005 [-0.023, +0.013] dollars. These intervals resample paths with training held fixed. Two groups cannot establish reliability over repeated training.
 
-**Transfer test, 2024–25.** B3 values are reais per ETF unit. We applied the original 20 frozen simulation policies to 2,447 contract entries across 260 dates. At expiry all three savings intervals include zero. With a planned exit after five sessions the implied-volatility delta beat the network in an unadjusted exploratory comparison. Option and ETF spreads accounted for 69% of the network’s average tail loss on that horizon. Missing quotes delayed 71 exits. Hypothetical fills, a proxy for settlement and overlapping positions limit inference. [Sample rules, costs and assumptions](FOLLOWUP.md#b3-option-replay).
+**Transfer test, 2024–25.** B3 values are reais per ETF unit. We applied the original 20 frozen simulation policies to 2,447 contract entries across 260 dates. At expiry all three savings intervals include zero. With a planned exit after five sessions the implied-volatility delta had lower estimated loss. The unadjusted 20-date interval excludes zero but the 40-date interval includes it. Option and ETF spreads accounted for 69% of the network’s average tail loss on that horizon. Missing quotes delayed 71 exits. Hypothetical fills, a proxy for settlement and overlapping positions limit inference. [Sample rules, costs and assumptions](FOLLOWUP.md#b3-option-replay).
 
 **Currency replay.** The FX comparison uses 40 past-US fine-tunes, historical FX and synthetic options. A one-day delay reduced estimated savings to 11.10 points of the reference premium. The objective, training and comparator changed together.
 
 **The original outlier.** On 15 January 2015, two of the old networks sold everything in the worst CHF window. The third retained 0.699 units because of its wide band. The next day accounts for 2.88 extra reference premiums of loss in that window. [Daily trades](results/seed_trace.json) · [Full method, results and replication](FOLLOWUP.md) · [Interactive comparison](https://deep-hedging-lab.vercel.app/#tails) · [Tour](https://deep-hedging-lab.vercel.app/tour.html#tail)
+
+## Does specialization travel?
+
+**Exploratory.** We compared five fits per group using equal training budgets and 50,000 new paths per market. Each band here adjusts around Black–Scholes delta. The separate projection rule above uses the jump law. Values are average loss in the worst 5% in dollars per call.
+
+| Test market | Broad network | Broad band | Jump network | Jump band | Broad minus jump network [95%] |
+|---|---:|---:|---:|---:|---:|
+| Merton | 5.579 | 5.824 | 5.385 | 5.662 | +0.194 [+0.172, +0.216] |
+| GBM | 4.348 | 4.274 | 4.523 | 4.762 | −0.175 [−0.188, −0.164] |
+| Heston | 4.338 | 4.379 | 4.427 | 4.550 | −0.090 [−0.104, −0.076] |
+
+On these Merton paths the projection rule scored 5.582. The specialist saved $0.197 [0.174, 0.220] against it. Training changed both the mix of markets and quote noise. These unadjusted intervals condition on the fitted policies. Inconclusive comparisons do not establish equivalence. [Methods, execution stress and timings](FOLLOWUP.md#specialization-and-transfer) · [Tour chapter](https://deep-hedging-lab.vercel.app/tour.html#transfer)
 
 ## Reading the original results
 
@@ -70,7 +82,7 @@ has them can run the same test locally (`--csv prices.csv`) or in the site, wher
 ## Original results
 
 <!-- results:start -->
-Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths, means over three training seeds, paired bootstrap
+Finite-sample scores (entropic risk, a = 1; lower is better), 100,000 test paths, means over three training seeds, paired bootstrap
 95% marginal intervals. Only p-values receive Holm adjustment. The full tables are in [results/results.md](results/results.md).
 
 | At 10 bp, vol 20% | BS delta | WW | WW tuned | Deep hedger | Band net | Net saved vs tuned WW |
@@ -81,7 +93,7 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
 
 - **Comparison with a finite grid.** Under GBM, where the grid benchmark can be computed by dynamic programming, the band network
   takes 94–99% of the improvement from Whalley-Wilmott to the grid policy; WW with a tuned width takes 62–87%. Ten seeds played as one
-  ensemble take 97–100%. Under Heston, against an optimum that observes the variance, the network takes 78–85% without seeing it
+  ensemble take 97–100%. Under Heston, against a grid policy that observes the variance, the network takes 78–85% without seeing it
   and 98–100% when it does; the KMK band, which sees it too, takes 20% at 5 bp and loses to WW at 30 bp.
 - **Under this training budget.** The no-transaction band beats a plain deep hedger with the same budget wherever costs matter, except
   under jumps, where the plain hedger is slightly cheaper.
@@ -131,7 +143,7 @@ Indifference prices (entropic risk, a = 1; lower is better), 100,000 test paths,
 |---|---|
 | Contract | Dealer is short 1 European call, S₀ = K = 100, 30 trading days, daily rebalancing (dt = 1/250) |
 | P&L | Σ δₜ(Sₜ₊₁ − Sₜ) − c Σ \|δₜ − δₜ₋₁\| Sₜ − (S_T − K)⁺ (pfhedge `pl`; opening trade pays cost, no trade at maturity) |
-| Objective / price | Entropic risk ρ(X) = log E[e^{−aX}]/a with a = 1. By cash invariance ρ(P&L) is the **indifference price** |
+| Objective / price | Entropic risk ρ(X) = log E[e^{−aX}]/a with a = 1. We report the empirical score. Cash invariance alone does not establish a finite population indifference price. |
 | Other metrics | mean, std, CVaR 95 (expected shortfall over the worst 5%), turnover (shares traded), cost paid |
 | GBM | σ = vol |
 | Merton | 8 jumps/yr, log-jump N(−2%, 4%²), compensated; diffusive σ set so total variance = vol² |
@@ -182,10 +194,10 @@ uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so in
 ## Thirteen harder questions (`python -m dhlab.advanced` → results/advanced.json)
 
 1. **Finite-grid benchmark.** Under GBM, exponential utility separates the problem from wealth, and
-   dynamic programming over (log-moneyness, position) with Gauss-Hermite expectations gives the optimal no-trade band and price
+   dynamic programming over (log-moneyness, position) with Gauss-Hermite expectations gives a band and score on a finite grid
    (Hodges–Neuberger, solved numerically as in Clewlow–Hodges 1997; `optimal.py`). The grid price agrees with a Monte Carlo replay
    of the band, and at zero cost the band collapses to the BS delta (both are tests). Reported: each hedger's share of the
-   improvement over WW that is possible at all, and the network's band drawn against the optimal one.
+   observed improvement from WW to the grid policy, with a comparison of the two bands.
 2. **Rough volatility.** Rough Bergomi (Bayer–Friz–Gatheral 2016; H = 0.1, η = 1.9, ρ = −0.9; hybrid scheme of
    Bennedsen–Lunde–Pakkanen 2017 on an 8× finer grid), never used in training. WW tuned on GBM is the fair benchmark,
    WW tuned on rough paths an oracle.
@@ -202,7 +214,7 @@ uses 30,000 paths per (model, vol) cell. On real data the windows overlap, so in
    GRU that reads every daily return (`GRUBand`). Does memory pay where the market is not Markov?
 10. **Symbolic rule.** Genetic programming (gplearn) searches the *form* of the band formula on the same states the two-line rule
    is fitted to; its constants are then tuned on the hedging goal like the two-line rule's (`symbolic.py` → results/symbolic.json).
-11. **Optimum under Heston.** The grid benchmark with the variance observed, by dynamic programming over (price, variance,
+11. **Finite grid under Heston.** The grid benchmark with the variance observed, by dynamic programming over (price, variance,
    position) (`optimal.solve_heston`, cached in results/heston_optimum.npz by `scripts/solve_heston.py`), against the network,
    a network that sees the variance, and the KMK band.
 12. **Path-dependent claims.** An Asian call and an up-and-out call (`pathdep.py`): a network told the path state, the same one

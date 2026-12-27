@@ -33,7 +33,7 @@ def table(header, rows):
 
 
 HEDGERS = ["delta", "leland", "ww", "ww_tuned", "dh", "nn", "nn_mix", "distilled"]
-print("### In-model: indifference price (lower is better), vol 20%\n")
+print("### In-model: finite-sample entropic score (lower is better), vol 20%\n")
 rows = []
 for r in R["in_model"]:
     h = r["hedgers"]
@@ -129,7 +129,7 @@ if E:
     table(["Model", "Delta", "Delta +RV", "WW tuned", "WW +RV tuned", "Net", "Net robust", "Net +RV", "Net told true vol",
            "Information (WW+RV vs WW)", "Learning (Net+RV vs WW+RV)"], rows)
 
-    print("### Call spread 100/105: indifference price\n")
+    print("### Call spread 100/105: finite-sample entropic score\n")
     rows = []
     for r in E["spread"]:
         h = r["hedgers"]
@@ -203,7 +203,7 @@ if A:
               [[NAME[r["model"]], round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("ww", "distilled_reg", "distilled", "symbolic_fit", "symbolic", "nn")],
                 f"{pc(r['recovered']['distilled'])} → {pc(r['recovered']['symbolic'])}", saved(r["tests"]["symbolic_vs_distilled"])] for r in S["rows"]])
     if A.get("heston_optimum") and A["heston_optimum"].get("rows"):
-        print("### 11. Exact optimum under Heston (variance observed)\n")
+        print("### 11. Finite-grid benchmark under Heston (variance observed)\n")
         table(["Cost (bp)", "WW", "WW tuned", "KMK (sees v)", "Net", "Net seeing v", "Optimum (MC)", "Optimum (grid)", "Share of gain: net / net seeing v / KMK"],
               [[round(r["cost"] * 1e4), *[p(r["hedgers"], k) for k in ("ww", "ww_tuned", "kmk", "nn", "nn_sv", "optimal")], f"{r['grid_price']:.3f}",
                 f"{pc(r['capture'].get('nn'))} / {pc(r['capture'].get('nn_sv'))} / {pc(r['capture'].get('kmk'))}"] for r in A["heston_optimum"]["rows"]])

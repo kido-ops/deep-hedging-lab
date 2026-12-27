@@ -113,9 +113,52 @@ We use [B3 historical quotations](https://www.b3.com.br/pt_br/market-data-e-indi
 * Invert the European call midpoint at each signal date with zero distributions and volatility between 1% and 300%. Missing or infeasible prices retain the last usable estimate (initially trailing volatility) for 6,828 of 58,242 prior-close decisions through expiry. Only IV delta uses this extra input.
 * These overlapping hypothetical trades have equal weight. Paired moving-block bootstrap uses 2,000 draws of blocks of 20 entry dates with strikes grouped. Intervals are exploratory and unadjusted. Closing quotes may be stale or asynchronous. Depth, queue, taxes, fees, borrow and impact are omitted. Training holds to maturity without final stock liquidation. Transfer changes execution and funding, and the shorter exit adds repricing risk.
 
+## Specialization and transfer
+
+These are post-protocol diagnostics. Seeds 100–104 are the first five wide fits in order. Five new Merton networks use the same architecture and initialization seeds. For each recipe we also train five new bands centered on BS delta using the same four width controls as in the projection experiment. The networks see realized volatility and inventory. The simple rules use delta, time and inventory. Only the separate projection benchmark knows the jump law explicitly.
+
+Each fit uses 600 batches of 512, Adam starting at 0.002 with cosine decay, gradient clipping at 1 and mean loss in the worst 5% after division by the quoted BS premium. Bands use projected parameter bounds after each step. Broad fits sample market and volatility with noisy quotes. Specialists simulate Merton at 20% with the correct quote. Specialization and removal of quote noise are confounded. We average positions separately in each group of five before charging 10 bp on net orders.
+
+Evaluate on 50,000 fresh ATM paths per market at 20%, seeds 840001–840003 in the order Merton, GBM, Heston. Same 30 steps and no terminal unwind as the primary simulation. Report dollars per call before premium. The projection comparison reuses the previously tuned parameters on the new Merton paths. Intervals use 2,000 paired path draws with fixed policies and no multiplicity adjustment. [Full results](results/matched.json) · [Summary](README.md#does-specialization-travel)
+
+### B3 sensitivity
+
+Unadjusted 95% moving-block intervals in BRL per unit for IV delta minus network CVaR, with prior signals and spreads. The point differences are −0.154 and −0.015. The 20-date case remains the reference. Changing the block length changes the assumed dependence. None of the five is an independent replication.
+
+| Block length | Target day five | Expiry |
+|---:|---:|---:|
+| 5 | [-0.279, -0.027] | [-0.255, +0.175] |
+| 10 | [-0.289, -0.022] | [-0.323, +0.196] |
+| 20 | [-0.305, -0.011] | [-0.346, +0.178] |
+| 40 | [-0.321, +0.003] | [-0.323, +0.177] |
+| 60 | [-0.307, -0.022] | [-0.296, +0.187] |
+
+At the short horizon the network scored 3.373 versus IV delta 3.413 in 2024 and 4.272 versus 4.050 in 2025. These overlapping yearly subsets suggest caution. The panel covers only 260 entry dates. We did not extend the history or add new underlyings.
+
+Forced liquidation sensitivity changes only the ETF half-spread when the exit quote is missing. The final trade has no subsequent funding period. Rankings depend on this cost. Lower is better.
+
+| Horizon | Method | 25 bp | 50 bp | 100 bp | 200 bp |
+|---|---|---:|---:|---:|---:|
+| Day five target | delta | 3.795 | 3.808 | 3.842 | 3.963 |
+| Day five target | iv | 3.761 | 3.773 | 3.809 | 3.942 |
+| Day five target | ww | 3.855 | 3.865 | 3.895 | 3.989 |
+| Day five target | ensemble | 3.927 | 3.937 | 3.963 | 4.043 |
+| Expiry | delta | 2.751 | 2.781 | 2.860 | 3.192 |
+| Expiry | iv | 2.834 | 2.856 | 2.914 | 3.213 |
+| Expiry | ww | 2.694 | 2.768 | 2.988 | 3.698 |
+| Expiry | ensemble | 2.816 | 2.846 | 2.928 | 3.567 |
+
+### Computation and uncertainty
+
+One local CPU thread, Apple Silicon, 512 simulated paths × 30 steps. Median milliseconds per batch after warmup (seven repeats, three for projection). Delta 1.86, WW 4.54, one network 4.41, five 22.01, twenty 96.46. Building the projection grid and looking up targets took 1,367.81 ms. Applying the adaptive band to prepared targets took 0.47 ms. A cached grid changes the comparison. This measures batch computation only. [Machine record](results/timing.json)
+
+The original tour now resamples the relative saving itself. Each draw uses shared path indices and recomputes both the classical score and the three-seed mean. The 95% bars are marginal percentile intervals. Holm labels still refer to the original absolute contrasts. In particular, an unadjusted interval can exclude zero while a Holm test fails. These describe finite samples under the original entropic score. [Ratios](results/tour_ratios.json)
+
 ## Reproduction
 
-Use Python 3.12 with the development dependencies (our run used torch 2.16.0, pfhedge 0.23.0 and NumPy 1.26.4). Start from the repository root. The default reuses the committed weights. TRAIN=1 regenerates all 80 fits and overwrites the corresponding checkpoints. Use a separate checkout for retraining. Upstream revisions, random generators and hardware can affect reruns. The FX replay aborts on changed H.10 input hashes. The scripts record the US training data hash and B3 input hashes.
+The recorded [macOS arm64 dependency versions](requirements-macos-arm64.txt) cover the numerical runs on Python 3.12.16. Install with `python -m pip install -r requirements-macos-arm64.txt` then `python -m pip install --no-deps -e .`. Optional symbolic search requires its own extras. Run `PYTHONPATH=src:scripts python scripts/timing.py` separately for machine-specific timings.
+
+Use Python 3.12 with the development dependencies (our run used torch 2.16.0, pfhedge 0.23.0 and NumPy 1.26.4). Start from the repository root. The default reuses the committed weights. TRAIN=1 regenerates the earlier 80 fits plus five specialist networks and ten delta bands and overwrites the corresponding checkpoints. Use a separate checkout for retraining. Upstream revisions, random generators and hardware can affect reruns. The FX replay aborts on changed H.10 input hashes. The scripts record the US training data hash and B3 input hashes.
 
 ```sh
 INPUTS=$(mktemp -d)

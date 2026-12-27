@@ -36,8 +36,13 @@ export function renderTails(host,data) {
     <label><input type="checkbox" checked data-lag> Use the prior close for hedge decisions</label>
     <label><input type="checkbox" checked data-spread> Cross the quoted spreads</label></fieldset></div>
     <div class="tail-output" aria-live="polite"></div></div>
+    <details><summary>What changes when we specialize the training?</summary>
+    <p>Five networks and five four-parameter bands around Black–Scholes delta trained under each recipe. Each fit used 600 updates. We traded the mean positions within each group. Each row uses 50,000 fresh paths. Lower dollar loss is better.</p>
+    <div class="scroll"><table><thead><tr><th>Market</th><th>Broad net</th><th>Broad band</th><th>Jump net</th><th>Jump band</th></tr></thead><tbody>
+    ${Object.entries(data.matched).map(([k,x])=>`<tr><th>${k.toUpperCase()}</th>${["wide_net","wide_band","special_net","special_band"].map(n=>`<td>${fixed(x.scores[n])}</td>`).join("")}</tr>`).join("")}
+    </tbody></table></div><p>The jump specialists also beat the separately calibrated projection band in Merton by ${fmt(data.matched.merton.against_projection)} dollars. Their losses exceeded the generalists’ in GBM and Heston. Training changed both market variety and quote noise. Intervals are exploratory and hold fitted policies fixed.</p></details>
     <details><summary>Does a simpler rule catch up?</summary>
-    <p>On 100,000 separate simulated paths, we compared two groups of 20 networks with a four-parameter rule tuned directly for the worst 5%. Its band changes with time and the hedge target. Lower loss is better.</p>
+    <p>On 100,000 separate simulated paths, we compared two groups of 20 networks with a four-parameter rule tuned directly for the worst 5%. Its four parameters control widths around a model-based hedge that knows the jump distribution. The networks trained on mixed markets. Lower loss is better.</p>
     <p>Fixed band $${fixed(c.constant)} · Adaptive band $${fixed(c.adaptive)} · First group $${fixed(c.groups[20][0])} · New group $${fixed(c.groups[20][1])}.</p>
     <p>Savings against the adaptive rule with 95% intervals were ${fmt(c.saving_100)} and ${fmt(c.saving_120)} dollars. These exploratory intervals hold the fits fixed. Two groups cannot establish training reliability.</p></details>
     <details><summary>All 20 runs and the combined position</summary>
@@ -58,7 +63,13 @@ export function renderTails(host,data) {
     const selected=b[key].ensemble, t=selected.tail, paired=b[prefix+"paired_vs_ensemble"];
     host.querySelector(".tail-output").innerHTML = tailBars(data,key) +
       `<p class="hint">Network losses in its worst 5% (R$ per unit) · hedge and option revaluation ${fixed(t.mark)}, option spread ${fixed(t.option)}, ETF spread ${fixed(t.etf)}, financing ${fixed(t.funding)}. Each strategy has its own worst cases.</p>` +
-      (key.endsWith("lag1_spread") ? `<p class="hint">Savings vs delta ${fmt(paired.delta)}, vs implied-volatility delta ${fmt(paired.iv)}, vs classic band ${fmt(paired.ww)}. Exploratory 95% intervals in reais. ${prefix ? "All include zero." : "The interval against implied-volatility delta favours that rule. This comparison was exploratory."}</p>` : '<p class="hint">Sensitivity only. Same-close signals and midpoint trades can be optimistic.</p>');
+      (key.endsWith("lag1_spread") ? `<p class="hint">Savings vs delta ${fmt(paired.delta)}, vs implied-volatility delta ${fmt(paired.iv)}, vs classic band ${fmt(paired.ww)}. Exploratory 95% intervals in reais. ${prefix ? "All include zero." : "The 20-date interval favours implied-volatility delta. The 40-date interval includes zero."}</p>` : '<p class="hint">Sensitivity only. Same-close signals and midpoint trades can be optimistic.</p>');
+    if (key.endsWith("lag1_spread")) {
+      const blocks=b[prefix+"blocks"];
+      host.querySelector(".tail-output").insertAdjacentHTML("beforeend",`<details><summary>How sensitive is this comparison?</summary><p>Nearby entries share price moves. We resampled consecutive dates together. Savings against implied-volatility delta in reais with 95% intervals</p>
+      ${Object.entries(blocks).map(([k,x])=>`<p class="hint">${k} dates · ${fmt(x.iv)}</p>`).join("")}
+      <p>Forced exits without ETF quotes affected ${b[prefix+"missing_unwind"]} observations. Across assumed half-spreads of 0.25% to 2%, network tail loss ranged from R$${fixed(selected.unwind_bp[25])} to R$${fixed(selected.unwind_bp[200])}. The main case uses 1%.</p></details>`);
+    }
   };
   host.addEventListener("change",update);
   update();

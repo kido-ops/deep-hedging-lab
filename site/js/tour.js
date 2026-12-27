@@ -70,8 +70,8 @@ function buildStory() {
 const at = (m, c) => R.in_model.find((r) => r.model === m && Math.abs(r.cost - c) < 1e-9);
 const cx = (t, e) => R.cross.find((r) => r.train === t && r.eval === e);
 const savedPct = (row, b = "ww") => {
-  const t = row.tests[`nn_vs_${b}`], base = row.hedgers[b].price;
-  return { v: -t.d[0] / base, lo: -t.d[2] / base, hi: -t.d[1] / base, sig: t.sig === -1 };
+  const [v,lo,hi] = follow.ratios[row.model][b];
+  return {v,lo,hi,sig:row.tests[`nn_vs_${b}`].sig === -1};
 };
 const recovered = (row, k) => row.hedgers[k] ? (row.hedgers.ww.price - row.hedgers[k].price) / (row.hedgers.ww.price - row.hedgers.nn.price) : NaN;
 const MS = ["gbm", "heston", "merton"];
@@ -191,9 +191,15 @@ const SLIDES = [
   {
     id: "tail", chap: "Worst losses", title: "What happens on bad days?", when: () => !!follow,
     body: () => `<p>A strategy can do well most days and still suffer a few huge losses. We retrained 20 networks to focus on the worst 5% and traded their average position.</p>
-      <p>Loss fell 0.66% against a fixed rule in the planned test. In a separate test, neither group of 20 beat an adaptive rule clearly. Shorter bars are better within each chart.</p>`,
-    take: () => `We then tried the same networks on Brazilian quotes. At expiry we found no clear winner. With a planned day-five exit, a simple rule using option quotes did better in this exploratory test. These trades are hypothetical.`,
+      <p>Loss fell 0.66% against a fixed rule in the planned test. Two groups of 20 showed no clear advantage over a rule tailored to jumps. Shorter bars are better within each chart.</p>`,
+    take: () => `On Brazilian quotes we found no clear winner at expiry. A rule using option prices looked better for early exits, but the evidence depended on how we grouped dates. Trades are hypothetical.`,
     visual: "tail",
+  },
+  {
+    id: "transfer", chap: "Specialization", title: "Does practice travel?",
+    body: () => `<p>We trained one group of five networks on several markets and another five only on sudden jumps. Each saw the same number of examples.</p><p>On 50,000 new paths per market, the specialists reduced severe losses in the jump market but increased them in both others.</p>`,
+    take: () => "This separate experiment changes both market variety and the accuracy of the volatility estimate during training. We cannot tell which change mattered more.",
+    visual: "transfer",
   },
   {
     id: "you", chap: "Your turn", title: "Now try to beat it yourself.",
@@ -215,7 +221,7 @@ function renderCover(dir) {
       <div class="t-copy">
         <div class="t-kicker"><span class="pill">Guided tour</span>${ch.length} short chapters · about 2 minutes</div>
         <h1 class="t-hero">How a neural network learns when <em>not</em> to trade.</h1>
-        <p class="t-lede">The network narrowly beat a fixed rule. A simple rule that adapts came just as close in a second test. Every
+        <p class="t-lede">A network trained for jumps protected the seller better when jumps happened. It did worse in two other simulations. Every
           <button type="button" class="term" data-def="tour">dotted word</button> has a short definition.</p>
         <div class="t-cover-cta">
           <button type="button" class="t-start" id="t-start">Start the tour <span class="arr" aria-hidden="true">→</span></button>
@@ -266,7 +272,7 @@ function drawVisual(S, animate) {
   const vis = $("t-vis");
   if (S.scene) return storyVisual(vis, S, animate && !reduced);
   if (!vis) return;
-  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
+  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, transfer: transferVisual, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
 }
 
 const stacked = () => matchMedia("(max-width: 960px), (max-height: 640px)").matches;
@@ -379,11 +385,13 @@ function storyVisual(vis, S, animate) {
   if (animate) play(); else drawAt(N_STEPS);
 }
 
+function transferVisual(el) { el.innerHTML = `<div><div class="t-fig-h"><b>Average loss in the worst 5%</b><span>Lower is better</span></div>${Object.entries(follow.matched).map(([k,x])=>`<div class="tail-bars"><strong>${MARKET[k]}</strong>${["wide","special"].map((n,i)=>`<div class="tail-row"><span>${i?"Jump specialists":"Generalists"}</span><b>$${x.scores[n+"_net"].toFixed(3)}</b><div><i class="${i?"tail-net":""}" style="width:${100*x.scores[n+"_net"]/6}%"></i></div></div>`).join("")}</div>`).join("")}</div>`; }
+
 function resultsVisual(vis) {
   const rows = MS.map((m) => ({ m, s: savedPct(at(m, 0.001)), d: savedPct(at(m, 0.001), "delta") }));
   const max = Math.max(...rows.map((r) => r.s.hi), 0.01) * 1.05, X = (v) => `${(100 * Math.max(0, v)) / max}%`;
   vis.innerHTML = `
-    <div class="t-fig-h"><b>How much lower the network's price is than the classic band's</b><span>10 bp cost</span></div>
+    <div class="t-fig-h"><b>Relative reduction in the original risk score</b><span>10 bp cost</span></div>
     <div class="t-big">${rows.map((r) => `
       <div>
         <h4>${MARKET[r.m]}</h4><div class="src">${MARKET_SUB[r.m]}</div>
@@ -394,7 +402,7 @@ function resultsVisual(vis) {
         <div class="vs">vs trading to delta every day: <b>${pct(r.d.v, 0)}</b> cheaper</div>
       </div>`).join("")}
     </div>
-    <div class="t-cap"><span>Seed mean of 3 networks · 100,000 paths per market · paired bootstrap</span></div>`;
+    <div class="t-cap"><span>Seed mean of 3 networks · 100,000 paths per market · ratios recomputed per draw · intervals unadjusted, labels use Holm</span></div>`;
 }
 
 function frontierVisual(vis) {
@@ -559,7 +567,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), opt("data/followup.json?v=transfer")]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=matched1").then(r=>r.json())]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   bindNav();

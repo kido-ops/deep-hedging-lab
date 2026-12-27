@@ -1,4 +1,4 @@
-### In-model: indifference price (lower is better), vol 20%
+### In-model: finite-sample entropic score (lower is better), vol 20%
 
 | Model | Cost (bp) | BS delta | Leland | WW | WW tuned | Deep hedger | Band net | Band net, mixture | Two-line rule | Net saved vs WW | vs tuned WW | vs deep hedger |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -133,7 +133,7 @@ Merton:
 | Heston | 5.399 | 4.784 | 5.269 | 4.727 | 4.926 | 4.684 | 4.639 | 4.618 | +0.543 [+0.478, +0.616]* | +0.087 [+0.082, +0.093]* |
 | Merton | 7.627 | 6.598 | 8.637 | 7.482 | 6.012 | 5.182 | 5.192 | 5.296 | +1.155 [+0.477, +1.393]* | +2.290 [+1.319, +2.914]* |
 
-### Call spread 100/105: indifference price
+### Call spread 100/105: finite-sample entropic score
 
 | Model | Cost (bp) | Delta | WW | WW tuned | Band net | Net saved vs WW | vs tuned WW |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -292,7 +292,7 @@ Data: Kenneth R. French Data Library, copyright Eugene F. Fama and Kenneth R. Fr
 | Heston | 10 | 3.131 | 3.108 | 3.072 | 3.076 | 3.068 | 3.062 | 85% → 90% | +0.004 [+0.002, +0.005]* |
 | GBM | 30 | 3.384 | 3.410 | 3.339 | 3.394 | 3.369 | 3.326 | 77% → 26% | -0.030 [-0.031, -0.028]* |
 
-### 11. Exact optimum under Heston (variance observed)
+### 11. Finite-grid benchmark under Heston (variance observed)
 
 | Cost (bp) | WW | WW tuned | KMK (sees v) | Net | Net seeing v | Optimum (MC) | Optimum (grid) | Share of gain: net / net seeing v / KMK |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

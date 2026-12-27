@@ -147,3 +147,44 @@ def test_friday_to_monday_and_missing_etf():
         suspend(np.array([[1.0, 2.0, 3.0]]), np.array([[False, True, False]])),
         [[0.0, 2.0, 2.0]],
     )
+
+
+def test_ratio_draws_resample_both_scores():
+    from tour_ratios import relative
+
+    ref = torch.tensor([2.0, 4.0])
+    assert torch.allclose(relative(ref, ref - 1), torch.tensor([0.5, 0.25]))
+
+
+def test_matched_rule_gradients_and_range():
+    from challenge import adaptive
+
+    params = torch.tensor([0.1, 0.05, 0.5, 0.25], requires_grad=True)
+    u = adaptive(torch.tensor([[0.5, 0.95, 0.1, 0.4]]), params)
+    u.sum().backward()
+    assert torch.isfinite(params.grad).all()
+    assert ((u >= 0) & (u <= 1)).all()
+    assert u[0, -1] == u[0, -2]
+
+
+def test_fallback_spread_only_changes_forced_unwind():
+    mid = np.array([[100.0, 105.0, 200.0]])
+    u = np.ones((1, 2))
+    zero = np.zeros_like(mid)
+
+    def loss(bp):
+        fees = np.array([[0.0, 105 * bp / 10000, 0.0]])
+        return sum(
+            ledger(
+                u,
+                mid,
+                fees,
+                zero + 0.001,
+                np.array([3.0]),
+                np.array([4.0]),
+                np.array([0.0]),
+                np.array([1]),
+            ).values()
+        )
+
+    assert np.allclose(loss(200) - loss(25), 105 * 0.0175)

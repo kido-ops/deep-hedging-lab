@@ -84,7 +84,7 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q, L) {
   <figure>
     ${seg("f1-model", [["gbm", "GBM"], ["merton", "Jumps"], ["heston", "Heston"]], "Market model for the price chart")}
     <canvas id="f1"></canvas><div class="legend" id="f1-legend"></div>
-    <figcaption>Indifference price (entropic, a = 1) of a 30-day ATM call, S = K = 100, vol 20%, with 95% CIs; same paths at every cost.
+    <figcaption>Finite-sample entropic score (entropic, a = 1) of a 30-day ATM call, S = K = 100, vol 20%, with 95% CIs; same paths at every cost.
     The Black-Scholes price is ${f(bsPrice(0.2), 3)}; everything above it is the price of hedging error, costs and risk.
     “Deep hedger” is the plain architecture of Buehler et al. (2019): it outputs the position directly from the state and the previous position, with the same features, size and training budget as the band network.</figcaption>
   </figure>
@@ -109,7 +109,7 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q, L) {
   <figure>
     ${seg("f6-cost", [[0.001, "10 bp"], [0.003, "30 bp"]], "Cost for the decomposition")}
     <div class="decomp" id="f6"></div>
-    <figcaption>The indifference price splits exactly into four parts: expected transaction cost + expected hedging loss + a variance term
+    <figcaption>The finite-sample entropic score splits exactly into four parts: expected transaction cost + expected hedging loss + a variance term
     (aσ²/2, the whole risk premium if P&amp;L were Gaussian) + a tail term (the rest: skew, fat tails). Bars show how much each part of
     the <em>network's</em> price is below Whalley-Wilmott's (right = saving); each market has its own scale. Seed means.</figcaption>
   </figure>
@@ -187,7 +187,7 @@ export function renderNote(el, R, nets, E, RD, A, WF, DG, Q, L) {
   <figure>
     ${seg("f8-model", [["gbm", "GBM"], ["merton", "Jumps"], ["heston", "Heston"]], "Market model for the spread chart")}
     <canvas id="f8"></canvas><div class="legend" id="f8-legend"></div>
-    <figcaption>Indifference price of the short 100/105 call spread vs cost, 95% CIs, seed means.</figcaption>
+    <figcaption>Finite-sample entropic score of the short 100/105 call spread vs cost, 95% CIs, seed means.</figcaption>
   </figure>` : ""}
 
   <h3 id="fig-horizons">Do longer contracts and finer rebalancing change it?</h3>
@@ -375,7 +375,7 @@ function drawPriceVsCost(canvas, leg, rows, keys, C) {
   drawChart(canvas, {
     series: keys.map((k) => ({ x: x.map((v) => v + off[k]), y: rows.map((r) => r.hedgers[k].price), color: C[k], width: 1.5, dash: DASH[k] || [] })),
     errors: keys.map((k) => ({ x: x.map((v) => v + off[k]), y: rows.map((r) => r.hedgers[k].price), lo: rows.map((r) => r.hedgers[k].price_ci[0]), hi: rows.map((r) => r.hedgers[k].price_ci[1]), ...look(k, C), name: NAME[k] })),
-    xLabel: "transaction cost (bp)", yLabel: "indifference price", xTicks: x, xPad: 0.05, yFmt: (v) => v.toFixed(1),
+    xLabel: "transaction cost (bp)", yLabel: "finite-sample entropic score", xTicks: x, xPad: 0.05, yFmt: (v) => v.toFixed(1),
     hoverX: x, tipTitle: (v) => `${v} bp`, tipFmt,
   });
   legend(leg, keys.map((k) => ({ label: NAME[k], dash: DASH[k], ...look(k, C) })));

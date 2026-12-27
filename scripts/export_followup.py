@@ -12,6 +12,8 @@ def bundle():
         "state": "seed_state",
         "b3": "traded",
         "challenge": "challenge",
+        "matched": "matched",
+        "ratios": "tour_ratios",
     }
     return {k: json.loads((ROOT / "results" / f"{v}.json").read_text()) for k, v in sources.items()}
 

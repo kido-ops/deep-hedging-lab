@@ -51,7 +51,14 @@ def check():
         point, low, high = r["saving"]
         assert math.isclose(point, r["wide"] - r["special"])
         assert math.isfinite(low) and math.isfinite(high) and low <= high
+        keys = {"projection"} if r["model"] == "merton" else {"rv_delta", "rv_ww"}
+        assert set(r["classical"]) == {"ww", "delta"} | keys
+        for ref in r["classical"].values():
+            saving, lo, hi = ref["saving"]
+            assert math.isclose(saving, ref["score"] - r["special"])
+            assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
     c = site["challenge"]
+    assert stress["projection_params"] == c["params"]
     for size, values in c["groups"].items():
         assert len(values) * int(size) == 40
     for i, value in enumerate(c["groups"]["20"]):

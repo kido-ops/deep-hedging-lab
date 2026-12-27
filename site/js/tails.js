@@ -8,6 +8,37 @@ const label = k => k.startsWith("projection_") ? "Jump hedge · width " + k.spli
 export const conclusion = p => p.saving[1] > 0 ? "The ensemble reduced tail loss in this simulation." :
   p.saving[2] < 0 ? "The classical rule reduced tail loss in this simulation." : "The simulation left the difference uncertain.";
 
+const ruleNames = {
+  delta: "Black–Scholes delta", ww: "Whalley–Wilmott",
+  projection: "Adaptive projection", rv_delta: "Delta · realized vol",
+  rv_ww: "WW · realized vol",
+};
+
+export function renderClassics(host, stress) {
+  if (host.querySelector(".classic-check")) return;
+  const options = stress.rows.map(({model, rate, vol}, i) =>
+    `<option value="${i}">${model === "merton" ? `Merton · ${rate} jumps/yr` : "Rough Bergomi"} · ${Math.round(vol*100)}%</option>`
+  ).join("");
+  host.innerHTML = `<div class="classic-check">
+    <label>Simulation <select aria-label="Simulation for classical comparisons">${options}</select></label>
+    <div aria-live="polite"></div></div>`;
+  const select = host.querySelector("select");
+  function update() {
+    const r = stress.rows[Number(select.value)];
+    const refs = Object.entries(r.classical).map(([k,x]) => [ruleNames[k],x.score,x.saving]);
+    const rows = [["Merton specialist",r.special,null],["Generalist",r.wide,r.saving],...refs];
+    host.querySelector("[aria-live]").innerHTML = `
+      <strong>Average loss in the worst 5% · $ per call</strong>
+      ${rows.map(([name,score,ci])=>`<div class="classic-score">
+        <span>${name}</span><b>${fixed(score)}</b>
+        ${ci ? `<small>Savings ${fmt(ci)}</small>` : ""}
+      </div>`).join("")}
+      <small>Lower loss is better. Positive savings favour the specialist. Brackets show unadjusted 95% paired intervals.</small>`;
+  }
+  select.addEventListener("change",update);
+  update();
+}
+
 export function stressChart(stress) {
   const rows = stress.rows;
   const left = Math.min(0, ...rows.map(r => r.saving[1])) - 0.025;
@@ -55,6 +86,12 @@ export function renderTails(host,data) {
     <div class="scroll"><table><thead><tr><th>Market</th><th>Broad net</th><th>Broad band</th><th>Jump net</th><th>Jump band</th></tr></thead><tbody>
     ${Object.entries(data.matched).map(([k,x])=>`<tr><th>${k.toUpperCase()}</th>${["wide_net","wide_band","special_net","special_band"].map(n=>`<td>${fixed(x.scores[n])}</td>`).join("")}</tr>`).join("")}
     </tbody></table></div><p>The jump specialists also beat the separately calibrated projection band in Merton by ${fmt(data.matched.merton.against_projection)} dollars. Their losses exceeded the generalists’ in GBM and Heston. Training changed both market variety and quote noise. Intervals are exploratory and hold fitted policies fixed.</p></details>
+    <details id="classics"><summary>How does the specialist compare with classical hedges?</summary>
+    <div class="tail-layout"><div><p>Choose one of six scenarios. We replayed the same 20,000 paths per scenario for every method. Savings equal the other method’s loss minus the specialist’s loss.</p>
+    <p>In Merton, the adaptive projection uses the true jump distribution for its centre. Its four width parameters stay fixed. At 15% volatility the interval against this rule includes zero.</p>
+    <p>Rough Bergomi has no price jumps. Instead of applying a Merton projection, we also tested delta and Whalley–Wilmott (WW) with volatility estimated from past returns. The specialist saved $0.465 versus standard WW in this replay.</p>
+    <p>These exploratory checks reuse the six sets of paths below. Intervals hold all fits fixed. <a href="tour.html#classics">Guided comparison</a></p></div>
+    <div data-classic-host></div></div></details>
     <details id="stress"><summary>Six more tests of the Merton specialist</summary>
     <div class="tail-layout"><div><p>We kept both groups of five networks fixed. Each test uses 20,000 fresh paths. Positive savings mean the specialist had lower average loss in the worst 5%. The dot marks the estimate and the line shows an unadjusted paired interval.</p>
     <p>Merton labels give the expected jumps per year and annual volatility. We include every path, even when no jump occurs. At 30% volatility the interval crosses zero.</p>
@@ -91,6 +128,9 @@ export function renderTails(host,data) {
       <p>Forced exits without ETF quotes affected ${b[prefix+"missing_unwind"]} observations. Across assumed half-spreads of 0.25% to 2%, network tail loss ranged from R$${fixed(selected.unwind_bp[25])} to R$${fixed(selected.unwind_bp[200])}. The main case uses 1%.</p></details>`);
     }
   };
-  host.addEventListener("change",update);
+  renderClassics(host.querySelector("[data-classic-host]"), data.stress);
+  host.addEventListener("change", e => {
+    if (e.target.matches("[data-expiry],[data-lag],[data-spread]")) update();
+  });
   update();
 }

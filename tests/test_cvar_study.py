@@ -204,3 +204,19 @@ def test_transfer_stress_design_and_export():
     assert data == json.loads((root / "site/data/followup.json").read_text())["stress"]
     for row in rows:
         assert np.isclose(row["wide"] - row["special"], row["saving"][0])
+
+
+def test_classical_transfer_rules():
+    from transfer_stress import references
+
+    for model, keys in [
+        ("merton", {"delta", "ww", "projection"}),
+        ("rbergomi", {"delta", "ww", "rv_delta", "rv_ww"}),
+    ]:
+        market = Market(model, n_steps=3)
+        s = market.simulate(8, generator_seed=21)
+        rules = dict(references(s, market, [0.075, 0.075, 0.0, 0.0]))
+        assert set(rules) == keys
+        for u in rules.values():
+            assert u.shape == s.shape and torch.isfinite(u).all()
+            assert torch.equal(u[:, -1], u[:, -2])

@@ -131,6 +131,36 @@ These exploratory scenarios were first examined during review, after the registe
 * Rough Bergomi uses a flat initial variance curve of 0.04, H = 0.1, vol-of-vol parameter 1.9, correlation −0.9 and eight simulation substeps per hedge step. No jumps enter its price process. All hedgers receive the scenario's quoted volatility.
 * Compute each group's mean loss before premium over its own 1,000 worst paths. Subtract the specialist score from the generalist score. Recompute both tails for each of 2,000 shared path resamples (bootstrap seed 820027). Report marginal 2.5th and 97.5th percentiles. These intervals omit training variability and multiple-comparison adjustment. Differences in training markets, volatility ranges and quote noise remain confounded.
 
+### Classical comparisons
+
+These are post hoc diagnostics on the six samples above. The checkpoint groups, path seeds, costs, payoff, time grid and treatment of the final position are unchanged. Each row compares a rule with the same five-network Merton specialist ensemble on identical paths. Positive savings mean lower specialist CVaR. Scores and savings use unrounded values before display. Intervals use the same 2,000 paired resamples per scenario, without multiplicity correction across the 19 contrasts.
+
+* Delta and textbook Whalley–Wilmott use the scenario volatility. Rough Bergomi also includes variants using the running realized volatility estimate in `rollout`, initialized at the quote. This is a continuous model, so the Merton projection is omitted.
+* For Merton, `targets(s, market)` recomputes the one-step variance-minimizing hedge under the scenario’s true law. The adaptive band uses the four coefficients from `results/challenge.json` without recalibration. Knowing the law is an informational advantage. This tests transfer of the width rule, not optimal calibration in every market.
+* Reproduce both sets of results with the same [script](scripts/transfer_stress.py). The extra contrasts do not increase the path count or replicate training.
+
+| Seed | Rule | Rule CVaR | Specialist CVaR | Saving [95%] |
+|---|---|---:|---:|---:|
+| 916000 | delta | 6.1800 | 5.4447 | +0.7354 [+0.6633, +0.8071] |
+| 916000 | ww | 6.0030 | 5.4447 | +0.5584 [+0.4949, +0.6241] |
+| 916000 | projection | 5.6382 | 5.4447 | +0.1935 [+0.1522, +0.2320] |
+| 916001 | delta | 5.4811 | 5.0068 | +0.4742 [+0.4104, +0.5406] |
+| 916001 | ww | 5.3672 | 5.0068 | +0.3603 [+0.3023, +0.4170] |
+| 916001 | projection | 5.2210 | 5.0068 | +0.2142 [+0.1775, +0.2527] |
+| 916002 | delta | 6.5482 | 5.6276 | +0.9206 [+0.8544, +0.9867] |
+| 916002 | ww | 6.3318 | 5.6276 | +0.7042 [+0.6404, +0.7697] |
+| 916002 | projection | 5.8099 | 5.6276 | +0.1823 [+0.1398, +0.2218] |
+| 916003 | delta | 6.0759 | 5.0368 | +1.0390 [+0.9741, +1.1059] |
+| 916003 | ww | 5.6691 | 5.0368 | +0.6322 [+0.5746, +0.6925] |
+| 916003 | projection | 5.0770 | 5.0368 | +0.0402 [-0.0042, +0.0837] |
+| 916004 | delta | 6.9995 | 6.8286 | +0.1709 [+0.0986, +0.2436] |
+| 916004 | ww | 6.9427 | 6.8286 | +0.1140 [+0.0495, +0.1757] |
+| 916004 | projection | 6.9397 | 6.8286 | +0.1110 [+0.0660, +0.1563] |
+| 916005 | delta | 5.0343 | 4.5297 | +0.5046 [+0.4588, +0.5489] |
+| 916005 | ww | 4.9945 | 4.5297 | +0.4648 [+0.4225, +0.5060] |
+| 916005 | rv_delta | 5.4201 | 4.5297 | +0.8903 [+0.8343, +0.9456] |
+| 916005 | rv_ww | 5.5605 | 4.5297 | +1.0307 [+0.9637, +1.0943] |
+
 ### B3 sensitivity
 
 Unadjusted 95% moving-block intervals in BRL per unit for IV delta minus network CVaR, with prior signals and spreads. The point differences are −0.154 and −0.015. The 20-date case remains the reference. Changing the block length changes the assumed dependence. None of the five is an independent replication.

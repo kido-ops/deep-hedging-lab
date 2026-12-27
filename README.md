@@ -88,6 +88,25 @@ The specialist’s advantage persisted at both alternative jump rates. At 30% vo
 
 These six exploratory intervals are unadjusted and conditional on the fitted networks. [Protocol distinction and reproduction](FOLLOWUP.md#six-transfer-checks) · [Full numbers](results/transfer_stress.json) · [Guided chart](https://deep-hedging-lab.vercel.app/tour.html#stress)
 
+### Classical hedges on the same six samples
+
+CVaR 95 in USD per call. Lower is better. The Merton projection uses the true jump law for each scenario and retains the four width parameters from the earlier calibration. These exploratory comparisons reuse the 120,000 paths above.
+
+| Market · vol · jumps/year | BS delta | WW | Projection | Specialist | Projection minus specialist [95%] |
+|---|---:|---:|---:|---:|---:|
+| Merton · 20% · 8 | 6.180 | 6.003 | 5.638 | 5.445 | +0.194 [+0.152, +0.232] |
+| Merton · 20% · 4 | 5.481 | 5.367 | 5.221 | 5.007 | +0.214 [+0.178, +0.253] |
+| Merton · 20% · 12 | 6.548 | 6.332 | 5.810 | 5.628 | +0.182 [+0.140, +0.222] |
+| Merton · 15% · 8 | 6.076 | 5.669 | 5.077 | 5.037 | +0.040 [-0.004, +0.084] |
+| Merton · 30% · 8 | 7.000 | 6.943 | 6.940 | 6.829 | +0.111 [+0.066, +0.156] |
+| Rough Bergomi · 20% | 5.034 | 4.995 | — | 4.530 | — |
+
+At 15% volatility the difference against the projection is inconclusive. At 30% the specialist saved $0.111 against the projection but only $0.002 against the generalist. The comparator matters.
+
+Rough Bergomi has no price jumps. We also tested rules that update volatility from past returns. Their scores were 5.420 for delta and 5.560 for Whalley–Wilmott (WW). Against standard WW the specialist saved $0.465 [0.423, 0.506], about 9.3% of WW’s tail loss. All intervals are marginal and conditional on the frozen fits.
+
+[Interactive comparison](https://deep-hedging-lab.vercel.app/tour.html#classics) · [All 19 paired comparisons](FOLLOWUP.md#classical-comparisons)
+
 ## Reading the original results
 
 **Eight of twelve** positive-cost settings pass the reported Holm tests against all four rules (delta, Leland, textbook WW and tuned WW). Four are GBM, four Heston and none Merton. The estimates reuse paths across costs. This count is descriptive, not twelve independent trials.

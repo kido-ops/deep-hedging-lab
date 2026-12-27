@@ -84,7 +84,7 @@ CVaR 95% in reais per ETF unit. Lower is better. Dates count distinct entry sess
 | Expiry | 20% | 1948 | 257 | 2.482 | 2.618 | 2.662 | 2.498 | +0.120 [-0.283, +0.296] |
 | Expiry | 10% | 1337 | 256 | 2.397 | 2.534 | 2.540 | 2.401 | +0.133 [-0.284, +0.301] |
 
-**Does the block length matter?** At the 10% cap, all three classical rules had lower estimated tail losses than the network at the five-session target. Their individual 95% intervals exclude zero for blocks of 5, 10, 20, 40 and 60 entry dates. At expiry all include zero. The table uses 20 dates. These exploratory checks reuse the same trades with 2,000 paired draws per block length and no multiplicity adjustment.
+**Does the block length matter?** At the 10% cap with buyback at the ask, all three classical rules had lower estimated tail losses than the network at the five-session target. Their individual 95% intervals exclude zero for blocks of 5, 10, 20, 40 and 60 entry dates. At expiry all include zero. The table uses 20 dates. These exploratory checks reuse the same trades with 2,000 paired draws per block length and no multiplicity adjustment.
 
 **What drives the network’s worst losses?** At the same 10% cap, the option spread accounts for 59.7% of the network’s average loss in its worst 67 trades at the five-session target. The 67 trades span 47 entry dates there and 41 at expiry. A tight prior quote does not guarantee a tight exit.
 
@@ -103,7 +103,9 @@ CVaR 95% in reais per ETF unit. Lower is better. Dates count distinct entry sess
 | Halfway from midpoint to ask | 2.338 | 2.283 | 2.493 | 2.591 |
 | Midpoint (optimistic) | 1.971 | 1.913 | 2.090 | 2.159 |
 
-The network had the highest estimated tail loss in all three cases. At midpoint only the IV delta difference still excludes zero in its individual 95% interval. These are hypothetical fills on the same trades. [Paired intervals and assumptions](FOLLOWUP.md#option-buyback-prices)
+The network had the highest estimated tail loss in all three cases. At the hypothetical midpoint, IV delta’s estimated tail loss was R$0.246 lower per unit than the network’s. **The evidence is sensitive to block length.** With 40,000 paired resamples per block length, the individual 95% interval for IV delta minus network narrowly excludes zero with 20 dates [−0.4820, −0.0065] and includes it with 40 dates [−0.5181, +0.0106].
+
+The original 2,000-draw interval used 20 dates. Of 20 consecutive batches of that size, five included zero. This measures numerical variation on the same data. More draws add no new market observations. [All five block lengths](FOLLOWUP.md#midpoint-sensitivity) · [Paired intervals and assumptions](FOLLOWUP.md#option-buyback-prices)
 
 **Missing ETF quotes can reverse rankings.** Of all 2,447 entries, 207 required an estimated ETF trading cost at expiry. WW moves from lowest to highest tail loss among the four policies when the assumed liquidation half-spread rises from 25 to 200 bp. The main case uses 100 bp. [Sensitivity table](FOLLOWUP.md#b3-sensitivity)
 

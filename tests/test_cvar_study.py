@@ -311,3 +311,35 @@ def test_documented_checkpoint_inventory():
     assert len(list(directory.glob("*.pt"))) == 85
     for kind, count in [("wide", 40), ("1990", 20), ("2010", 20), ("special", 5)]:
         assert all((directory / f"{kind}_{seed}.pt").exists() for seed in range(100, 100 + count))
+
+
+def test_midpoint_batches_and_extended_samples(monkeypatch):
+    import b3_options as b
+
+    calls = []
+
+    def fake_draws(dates, pair, block, draws, rng):
+        calls.append((block, draws))
+        assert set(pair) == {"iv", "ensemble"}
+        if block == 20:
+            return {"iv": np.repeat(np.arange(20), 2000).tolist()}
+        return {"iv": [float(draws)] * draws}
+
+    monkeypatch.setattr(b, "date_draws", fake_draws)
+    result = b.midpoint_check([], {"iv": [], "ensemble": [], "ww": []})
+    assert result["batches"] == [[i, i] for i in range(20)]
+    assert result["extended"]["20"] == [0, 19]
+    assert calls[0] == (20, 40000)
+    for k in (5, 10, 40, 60):
+        assert result["review"][str(k)] == [5000, 5000]
+        assert result["extended"][str(k)] == [5000, 35000]
+        assert sum(n for block, n in calls if block == k) == 40000
+
+
+def test_paired_date_draws_preserve_constant_loss_gap():
+    from b3_options import date_draws
+
+    x = np.arange(120.0)
+    draws = date_draws(np.repeat(np.arange(60), 2), {"iv": x - 1, "ensemble": x},
+                       20, 50, np.random.default_rng(820030))
+    assert np.allclose(draws["iv"], -1)

@@ -198,8 +198,8 @@ const SLIDES = [
   },
   {
     id: "liquidity", chap: "Liquidity", title: "Does a tighter spread help?",
-    body: () => `<p>The spread is the gap between buying and selling prices. We divided yesterday’s closing gap by the midpoint. Choose 10% and Day 5 target. Under View, compare buying the option back at the asking price, halfway to it from the midpoint, or at the midpoint.</p>
-      <p>All three rules had lower estimated tail losses at every buyback price. At the optimistic midpoint, only the rule using implied volatility had a gap clearly below zero in its individual 95% interval. At expiry the differences were uncertain.</p>`,
+    body: () => `<p>The spread is the gap between buying and selling prices. We divided yesterday’s closing gap by the midpoint. Choose 10% and Day 5 target. Under View, select Midpoint checks. We assume we can buy back at the midpoint and vary how many nearby entry dates we resample together.</p>
+      <p>The rule using implied volatility (IV delta) had lower estimated tail loss than the network. Even with 40,000 draws, the interval barely excludes zero for 20 dates and includes it for 40. More draws cannot add market history.</p>`,
     take: () => "Across all 2,447 entries, 207 lacked ETF quotes at expiry. Raising the assumed half-spread for those exits from 0.25% to 2% moved the classic WW band from first to last in the full sample.",
     visual: "liquidity",
   },
@@ -594,7 +594,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=buy13").then(r=>r.json())]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=mid15").then(r=>r.json())]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   if (quick) slides = slides.filter(s => ["start","sold","delta","band","network","tail","liquidity"].includes(s.id));

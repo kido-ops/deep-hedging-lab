@@ -28,6 +28,14 @@ def check():
     assert set(prices) == {"ask", "half", "mid"}
     for name in ("scores", "intervals"):
         assert prices["ask"][name] == screen[name]
+    check_iv = screen["midpoint_iv"]
+    assert set(check_iv["extended"]) == {"5", "10", "20", "40", "60"}
+    assert set(check_iv["review"]) == {"5", "10", "40", "60"}
+    assert len(check_iv["batches"]) == 20
+    assert check_iv["batches"][0] == prices["mid"]["intervals"]["iv"][1:]
+    for intervals in (check_iv["batches"], check_iv["review"].values(), check_iv["extended"].values()):
+        for lo, hi in intervals:
+            assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
     for scenario in prices.values():
         scores = scenario["scores"]
         assert scores.keys() == screen["scores"].keys()

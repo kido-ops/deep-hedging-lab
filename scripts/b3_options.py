@@ -59,26 +59,54 @@ def valid(bid, ask):
     return 0 < bid <= ask
 
 
-def date_intervals(dates, losses, block=20):
+def date_draws(dates, losses, block, draws, rng):
     """Keep all strikes from an entry date together. Recompute the tails in each draw."""
     _, codes = np.unique(dates, return_inverse=True)
     n = int(codes.max()) + 1
     groups = [np.flatnonzero(codes == i) for i in range(n)]
-    rng = np.random.default_rng(820030)
     contrasts = {name: [] for name in tuple(k for k in losses if k != "ensemble")}
-    for _ in range(2000):
+    for _ in range(draws):
         starts = rng.integers(n - block + 1, size=math.ceil(n / block))
         draw = (starts[:, None] + np.arange(block)).ravel()[:n]
         idx = np.concatenate([groups[i] for i in draw])
         score = es(losses["ensemble"][idx])
         for name, samples in contrasts.items():
             samples.append(es(losses[name][idx]) - score)
+    return contrasts
+
+
+def date_intervals(dates, losses, block=20):
+    contrasts = date_draws(dates, losses, block, 2000, np.random.default_rng(820030))
     return {
         name: [
             es(losses[name]) - es(losses["ensemble"]),
             *np.quantile(v, [0.025, 0.975]).tolist(),
         ]
         for name, v in contrasts.items()
+    }
+
+
+def midpoint_check(dates, losses):
+    """Repeat the IV delta review stream, then extend every block to 40k."""
+    rng = np.random.default_rng(820030)
+    pair = {key: losses[key] for key in ("iv", "ensemble")}
+
+    def sample(block, draws):
+        return date_draws(dates, pair, block, draws, rng)["iv"]
+
+    def interval(values):
+        return np.quantile(values, [0.025, 0.975]).tolist()
+
+    reference = sample(20, 40000)
+    batches = np.asarray(reference).reshape(20, 2000)
+    others = {k: sample(k, 5000) for k in (5, 10, 40, 60)}
+    return {
+        "batches": [interval(batch) for batch in batches],
+        "review": {str(k): interval(v) for k, v in others.items()},
+        "extended": {
+            "20": interval(reference),
+            **{str(k): interval(v + sample(k, 35000)) for k, v in others.items()},
+        },
     }
 
 
@@ -128,6 +156,9 @@ def liquidity_panel(prior, dates, losses, full, components, exit_half=None):
         if exit_half is not None and cap == 10:
             group = panel["10"]
             group["buyback"] = buyback_grid(dates[mask], subset, exit_half[mask], group)
+            group["midpoint_iv"] = midpoint_check(
+                dates[mask], {k: v - exit_half[mask] for k, v in subset.items()}
+            )
     return panel
 
 

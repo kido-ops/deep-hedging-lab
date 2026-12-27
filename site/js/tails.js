@@ -127,9 +127,10 @@ export function renderLiquidity(host, b) {
     <label>View <select data-breakdown>
       <optgroup label="Intervals by block length">
       ${[5,10,20,40,60].map(n=>`<option value="${n}" ${n===20?"selected":""}>Blocks of ${n} dates</option>`).join("")}
-      </optgroup><optgroup data-prices label="Buyback · 20-date blocks">
+      </optgroup><optgroup data-prices label="Day 5 buyback · 10% cap">
       <option value="ask">Buy back at ask</option><option value="half">Halfway to ask</option>
       <option value="mid">Buy at midpoint</option>
+      <option value="sensitivity">Midpoint checks</option>
       </optgroup><optgroup label="Worst 5% by hedge">
       <option value="ensemble">Network breakdown</option><option value="delta">Delta breakdown</option>
       <option value="iv">IV delta breakdown</option><option value="ww">WW breakdown</option></optgroup>
@@ -144,6 +145,18 @@ export function renderLiquidity(host, b) {
     if (!r.buyback && prices.contains(view.selectedOptions[0])) view.value = "20";
     prices.hidden = prices.disabled = !r.buyback;
     const key = view.value;
+    if (key === "sensitivity") {
+      const {extended,batches} = r.midpoint_iv;
+      const hits = batches.filter(([lo,hi])=>lo <= 0 && hi >= 0).length;
+      const bound = v => (v > 0 ? "+" : "") + v.toFixed(4);
+      host.querySelector("[aria-live]").innerHTML = `
+        <strong>Midpoint · IV delta minus network</strong>
+        <table><caption>95% limits · 40,000 draws each · R$ per unit</caption>
+        <thead><tr><th>Block</th><th>Lower</th><th>Upper</th></tr></thead>
+        <tbody>${Object.entries(extended).map(([n,[lo,hi]])=>`<tr><th scope="row">${n} dates</th><td>${bound(lo)}</td><td>${lo<=0 && hi>=0 ? `<strong>${bound(hi)}</strong>` : bound(hi)}</td></tr>`).join("")}</tbody></table>
+        <small>The 40-date interval includes zero. With 20 dates, ${hits} of ${batches.length} batches of 2,000 draws included zero. Same trades throughout. Intervals are unadjusted.</small>`;
+      return;
+    }
     const price = r.buyback?.[key];
     const scores = price?.scores ?? r.scores;
     const intervals = price?.intervals ?? r.blocks[key];
@@ -188,9 +201,9 @@ export function renderTails(host,data) {
     <div class="tail-output" aria-live="polite"></div></div>
     <p><strong>Missing prices can reverse rankings.</strong> Across all 2,447 entries, 207 lacked an ETF quote at expiry. Raising the assumed exit half-spread from 0.25% to 2% moved Whalley–Wilmott (WW) from lowest to highest tail loss. We use 1% as the reference.</p>
     <details id="liquidity"><summary>Do tighter option spreads change the outcome?</summary>
-    <div class="tail-layout"><div><p>Screen by the previous closing gap between option ask and bid, divided by their midpoint. This separate comparison always uses prior signals and quoted spreads, independent of the switches above.</p>
-    <p>At the 10% cap, all five block lengths favor the three classical rules at the day-five target. At expiry, every interval for that cap includes zero. Choose a hedge under View to see what made up its worst losses. IV delta uses volatility inferred from option prices.</p>
-    <p><strong>What if we buy back below the ask?</strong> Select 10% and Day 5 target, then compare buyback prices under View. At midpoint, the network still has the highest estimated tail loss. Only the IV delta interval excludes zero. These fills are hypothetical.</p>
+    <div class="tail-layout"><div><p>Screen by the previous closing gap between option ask and bid, divided by their midpoint. This panel uses prior signals and quoted spreads unless you change the buyback price. Its controls are independent of the switches above.</p>
+    <p>At the 10% cap with buyback at the ask, all five block lengths favor the three classical rules at the day-five target. At expiry, every interval for that cap includes zero. Choose a hedge under View to see what made up its worst losses. IV delta uses volatility inferred from option prices.</p>
+    <p><strong>What if we buy back below the ask?</strong> Select 10% and Day 5 target, then compare buyback prices under View. At the hypothetical midpoint, the network still has the highest estimated tail loss. Select Midpoint checks. With 40,000 draws, the IV delta interval barely excludes zero for 20 dates and includes zero for 40 dates.</p>
     <p>These exploratory groups overlap. Different contracts qualify at each cutoff. A tight spread yesterday does not guarantee a trade today.</p></div><div data-liquidity></div></div></details>
     <details><summary>What changes when we specialize the training?</summary>
     <p>Five networks and five four-parameter bands around Black–Scholes delta trained under each recipe. Each fit used 600 updates. We traded the mean positions within each group. Each row uses 50,000 fresh paths. Lower dollar loss is better.</p>

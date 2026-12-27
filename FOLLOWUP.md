@@ -272,6 +272,24 @@ Re-rank losses separately for each strategy and price on each of 2,000 paired 20
 | Halfway | −0.253 [−0.440, −0.032] | −0.307 [−0.517, −0.082] | −0.098 [−0.152, −0.030] |
 | Midpoint | −0.188 [−0.418, +0.032] | −0.246 [−0.485, −0.006] | −0.069 [−0.135, +0.009] |
 
+### Midpoint sensitivity
+
+This exploratory follow-up isolates IV delta minus the network for the hypothetical midpoint buyback on the same 1,337 trades (10% prior spread cap, five-session target). The point estimate stays at −0.2461 BRL per ETF unit. The original quoted-ask block grid above is a separate execution scenario.
+
+Individual 95% paired percentile intervals for the CVaR 95% difference. The first column of intervals uses the published 2,000 draws for 20 dates and the review’s 5,000 for each other block. The extended column uses 40,000 draws per block length, including those initial draws.
+
+| Entry dates per block | Initial interval | Extended interval |
+|---:|---:|---:|
+| 5 | [-0.4404, -0.0418] | [-0.4377, -0.0395] |
+| 10 | [-0.4542, -0.0262] | [-0.4551, -0.0292] |
+| 20 | [-0.4848, -0.0059] | [-0.4820, -0.0065] |
+| 40 | [-0.5203, +0.0090] | [-0.5181, +0.0106] |
+| 60 | [-0.5231, -0.0531] | [-0.5264, -0.0523] |
+
+The 20-date upper endpoint is close to zero. Five of the 20 consecutive 2,000-draw batches included zero. This describes bootstrap Monte Carlo variability, not the probability of a trading advantage. Changing block length changes the dependence assumed by the resampling scheme. The 40-date interval includes zero even after increasing the draw count. Comparisons reuse observations and have no multiplicity adjustment.
+
+[Replay code](scripts/b3_options.py) uses one NumPy generator seeded at 820030. It draws 40,000 paired samples for 20 dates, then 5,000 each for 5, 10, 40 and 60 dates in that order, then 35,000 more for each of those four in the same order. Each draw keeps strikes together and reranks both tails. The first 2,000 draws reproduce the original 20-date IV interval. [Full precision](results/traded.json) is under `liquidity.10.midpoint_iv`. Run `PYTHONPATH=src:scripts .venv/bin/python scripts/b3_options.py "$INPUTS"` with the [inputs below](#reproduction) to regenerate the B3 file.
+
 ### Computation and uncertainty
 
 One local CPU thread, Apple Silicon, 512 simulated paths × 30 steps. Median milliseconds per batch after warmup (seven repeats, three for projection). Delta 1.86, WW 4.54, one network 4.41, five 22.01, twenty 96.46. Building the projection grid and looking up targets took 1,367.81 ms. Applying the adaptive band to prepared targets took 0.47 ms. A cached grid changes the comparison. This measures batch computation only. [Machine record](results/timing.json)

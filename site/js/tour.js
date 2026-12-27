@@ -1,4 +1,4 @@
-import { tailBars, stressChart, renderClassics } from "./tails.js";
+import { tailBars, stressChart, renderClassics, renderRisk } from "./tails.js";
 // Guided tour: one idea per chapter, in plain language, every number read from the study files.
 // Chapters 1-4 tell one continuous story on the same simulated path: you sold an option →
 // delta hedging → the classical no-trade band → the band the network learned.
@@ -214,6 +214,12 @@ const SLIDES = [
     visual: "classics",
   },
   {
+    id: "risk", chap: "Costs and losses", title: "What does protection cost?",
+    body: () => `<p>Compare the classic Whalley–Wilmott rule (WW) with two groups of five networks. Mean loss already includes trading costs, before the seller receives the premium.</p><p>Standard deviation (SD) measures how widely losses vary. CVaR 95% averages the worst 5% of losses. CVaR 99% zooms in on the worst 1%.</p>`,
+    take: () => "Try switching from Merton to GBM. The lowest cost and the smallest extreme loss can belong to different hedges. Small differences may be chance.",
+    visual: "risk",
+  },
+  {
     id: "you", chap: "Your turn", title: "Now try to beat it yourself.",
     body: () => `<p>Try the simulator and trained networks in your browser. The study tables and intervals were computed offline.</p>`,
     visual: "cta",
@@ -284,7 +290,7 @@ function drawVisual(S, animate) {
   const vis = $("t-vis");
   if (S.scene) return storyVisual(vis, S, animate && !reduced);
   if (!vis) return;
-  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, transfer: transferVisual, classics: el => renderClassics(el, follow.stress), stress: el => { el.innerHTML = stressChart(follow.stress); }, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
+  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, transfer: transferVisual, risk: el => renderRisk(el, follow.risk), classics: el => renderClassics(el, follow.stress), stress: el => { el.innerHTML = stressChart(follow.stress); }, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
 }
 
 const stacked = () => matchMedia("(max-width: 960px), (max-height: 640px)").matches;
@@ -579,7 +585,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=classics7").then(r=>r.json())]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=risk8").then(r=>r.json())]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   bindNav();

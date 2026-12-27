@@ -220,3 +220,16 @@ def test_classical_transfer_rules():
         for u in rules.values():
             assert u.shape == s.shape and torch.isfinite(u).all()
             assert torch.equal(u[:, -1], u[:, -2])
+
+
+def test_risk_profile_cost_sd_and_independent_tail_sizes():
+    from risk_profile import summarize
+
+    losses = np.arange(100, dtype=float)[::-1]
+    score = summarize(losses, np.full(100, 0.25))
+    assert score["cost"] == 0.25
+    assert score["mean"] == 49.5
+    assert np.isclose(score["sd"], np.sqrt(9999 / 12))
+    assert score["cvar95"] == 97
+    assert score["cvar99"] == 99
+    assert summarize(losses[:3], np.zeros(3))["cvar99"] == 99

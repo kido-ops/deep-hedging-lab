@@ -57,6 +57,26 @@ def check():
             saving, lo, hi = ref["saving"]
             assert math.isclose(saving, ref["score"] - r["special"])
             assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
+    profiles = site["risk"]
+    assert set(profiles) == {"merton", "rbergomi", "gbm", "heston"}
+    for market, profile in profiles.items():
+        scores = profile["scores"]
+        assert set(scores) == {"ww", "wide", "special"}
+        for x in scores.values():
+            assert all(math.isfinite(v) for v in x.values())
+            assert x["cost"] >= 0 and x["sd"] >= 0
+            assert x["cvar99"] >= x["cvar95"] >= x["mean"]
+        if market in ("gbm", "heston"):
+            ref = site["matched"][market]["scores"]
+            assert profile["paths"] == 50000
+            for kind in ("wide", "special"):
+                assert math.isclose(scores[kind]["cvar95"], ref[kind+"_net"], abs_tol=1e-5)
+        else:
+            ref = next(r for r in rows if r["seed"] == profile["seed"])
+            assert ref["model"] == market and profile["paths"] == stress["paths_per_case"]
+            assert math.isclose(scores["ww"]["cvar95"], ref["classical"]["ww"]["score"])
+            for kind in ("wide","special"):
+                assert math.isclose(scores[kind]["cvar95"], ref[kind])
     c = site["challenge"]
     assert stress["projection_params"] == c["params"]
     for size, values in c["groups"].items():

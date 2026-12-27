@@ -107,6 +107,29 @@ Rough Bergomi has no price jumps. We also tested rules that update volatility fr
 
 [Interactive comparison](https://deep-hedging-lab.vercel.app/tour.html#classics) · [All 19 paired comparisons](FOLLOWUP.md#classical-comparisons)
 
+### Trading costs and the worst 1%
+
+In Merton the specialist reduced CVaR 99% by 12.9% relative to textbook Whalley–Wilmott (WW), while mean trading costs rose 4.7% and the standard deviation of losses rose 3.9%. In GBM, WW had the lowest CVaR 95% and the generalist had the lowest CVaR 99%.
+
+USD per call. Mean loss includes trading costs and excludes the option premium. SD measures dispersion across all paths. CVaR 95% and 99% average each strategy’s worst 5% and 1% of losses, respectively.
+
+| Simulation | Hedge | Mean cost | Mean loss | Loss SD | CVaR 95% | CVaR 99% |
+|---|---|---:|---:|---:|---:|---:|
+| Merton | WW | 0.1114 | 2.8098 | 1.1069 | 6.0030 | 7.8634 |
+| Merton | Generalist | 0.1179 | 2.8141 | 1.1114 | 5.6080 | 7.0454 |
+| Merton | Specialist | 0.1166 | 2.8115 | 1.1505 | 5.4447 | 6.8510 |
+| Rough Bergomi | WW | 0.1097 | 2.5434 | 0.9607 | 4.9945 | 6.2868 |
+| Rough Bergomi | Generalist | 0.1132 | 2.5526 | 1.0059 | 5.0635 | 6.0358 |
+| Rough Bergomi | Specialist | 0.1071 | 2.5500 | 0.9513 | 4.5297 | 5.4314 |
+| GBM | WW | 0.1196 | 2.8817 | 0.6283 | 4.2216 | 4.7742 |
+| GBM | Generalist | 0.1284 | 2.8941 | 0.7466 | 4.3482 | 4.6783 |
+| GBM | Specialist | 0.1318 | 2.9004 | 0.8697 | 4.5235 | 4.7724 |
+| Heston | WW | 0.1182 | 2.8236 | 0.7367 | 4.5016 | 5.3295 |
+| Heston | Generalist | 0.1260 | 2.8317 | 0.8068 | 4.3376 | 4.7342 |
+| Heston | Specialist | 0.1260 | 2.8328 | 0.8728 | 4.4274 | 4.8752 |
+
+These descriptive estimates reuse the 20,000-path transfer samples for Merton and Rough Bergomi and the 50,000-path matched-budget samples for GBM and Heston. Both networks are groups of five. Compare policies within each market. Small differences in sample averages may be noise. [Interactive comparison](https://deep-hedging-lab.vercel.app/tour.html#risk) · [Definitions and replication](FOLLOWUP.md#risk-profiles) · [Full precision](results/risk_profile.json)
+
 ## Reading the original results
 
 **Eight of twelve** positive-cost settings pass the reported Holm tests against all four rules (delta, Leland, textbook WW and tuned WW). Four are GBM, four Heston and none Merton. The estimates reuse paths across costs. This count is descriptive, not twelve independent trials.

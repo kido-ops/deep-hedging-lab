@@ -14,6 +14,38 @@ const ruleNames = {
   rv_ww: "WW · realized vol",
 };
 
+export function renderRisk(host, data) {
+  if (host.querySelector(".risk-view")) return;
+  const markets = {merton:"Merton", rbergomi:"Rough Bergomi", gbm:"GBM", heston:"Heston"};
+  const notes = {
+    merton: "The specialist reduced losses in the worst 1% despite spending more on trades than WW.",
+    rbergomi: "The specialist had the lowest trading cost and both tail losses. WW had the lowest mean loss.",
+    gbm: "WW had the lowest loss in the worst 5%. The generalist led in the worst 1%.",
+    heston: "WW had the smallest spread of losses. The generalist had the lowest losses in both tails."
+  };
+  const metrics = [["cost","Mean cost"],["mean","Mean loss"],["sd","Loss SD"],["cvar95","CVaR 95%"],["cvar99","CVaR 99%"]];
+  host.innerHTML = `<div class="risk-view">
+    <label>Market <select aria-label="Market for cost and risk comparison">
+      ${Object.entries(markets).map(([k,n])=>`<option value="${k}">${n}</option>`).join("")}
+    </select></label><div aria-live="polite"></div></div>`;
+  const select = host.querySelector("select");
+  function update() {
+    const {paths,scores} = data[select.value];
+    const rows = metrics.map(([k,label]) => {
+      const values = ["ww","wide","special"].map(key => scores[key][k]);
+      return `<tr><th scope="row">${label}</th>${values.map(v=>`<td>${v === Math.min(...values) ? `<strong>${v.toFixed(4)}</strong>` : v.toFixed(4)}</td>`).join("")}</tr>`;
+    }).join("");
+    host.querySelector("[aria-live]").innerHTML = `
+      <table><caption>USD per call · ${paths.toLocaleString("en-US")} paths</caption>
+      <thead><tr><th scope="col">Measure</th><th scope="col">WW</th><th scope="col">Generalist</th><th scope="col">Specialist</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <small>Bold marks the lowest estimate in each row. The worst 1% contains ${paths/100} paths per strategy.</small>
+      <div class="risk-note">${notes[select.value]}</div>`;
+  }
+  select.addEventListener("change",update);
+  update();
+}
+
 export function renderClassics(host, stress) {
   if (host.querySelector(".classic-check")) return;
   const options = stress.rows.map(({model, rate, vol}, i) =>
@@ -86,6 +118,11 @@ export function renderTails(host,data) {
     <div class="scroll"><table><thead><tr><th>Market</th><th>Broad net</th><th>Broad band</th><th>Jump net</th><th>Jump band</th></tr></thead><tbody>
     ${Object.entries(data.matched).map(([k,x])=>`<tr><th>${k.toUpperCase()}</th>${["wide_net","wide_band","special_net","special_band"].map(n=>`<td>${fixed(x.scores[n])}</td>`).join("")}</tr>`).join("")}
     </tbody></table></div><p>The jump specialists also beat the separately calibrated projection band in Merton by ${fmt(data.matched.merton.against_projection)} dollars. Their losses exceeded the generalists’ in GBM and Heston. Training changed both market variety and quote noise. Intervals are exploratory and hold fitted policies fixed.</p></details>
+    <details id="risk"><summary>Trading costs, average losses and the worst 1%</summary>
+    <div class="tail-layout"><div><p>Does reducing extreme losses make hedging cheaper? In Merton, the specialist reduced average loss in the worst 1% by 12.9% against Whalley–Wilmott (WW). Its average trading cost rose 4.7% and its loss standard deviation rose 3.9%.</p>
+    <p>Mean loss includes trading costs and excludes the premium. Standard deviation (SD) measures the spread of all losses. CVaR 95% and 99% average the worst 5% and 1% for each hedge.</p>
+    <p>Each network group trades the average position of five networks. These estimates reuse previous simulations at 20% volatility and 10 bp costs. Small gaps may reflect sampling noise. <a href="tour.html#risk">Explore in the tour</a></p></div>
+    <div data-risk-host></div></div></details>
     <details id="classics"><summary>How does the specialist compare with classical hedges?</summary>
     <div class="tail-layout"><div><p>Choose one of six scenarios. We replayed the same 20,000 paths per scenario for every method. Savings equal the other method’s loss minus the specialist’s loss.</p>
     <p>In Merton, the adaptive projection uses the true jump distribution for its centre. Its four width parameters stay fixed. At 15% volatility the interval against this rule includes zero.</p>
@@ -128,6 +165,7 @@ export function renderTails(host,data) {
       <p>Forced exits without ETF quotes affected ${b[prefix+"missing_unwind"]} observations. Across assumed half-spreads of 0.25% to 2%, network tail loss ranged from R$${fixed(selected.unwind_bp[25])} to R$${fixed(selected.unwind_bp[200])}. The main case uses 1%.</p></details>`);
     }
   };
+  renderRisk(host.querySelector("[data-risk-host]"), data.risk);
   renderClassics(host.querySelector("[data-classic-host]"), data.stress);
   host.addEventListener("change", e => {
     if (e.target.matches("[data-expiry],[data-lag],[data-spread]")) update();

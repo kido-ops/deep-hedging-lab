@@ -23,6 +23,7 @@ if [ "${TRAIN:-0}" = 1 ]; then "$PY" scripts/replicate.py $(seq 120 139); fi
 if [ "${TRAIN:-0}" = 1 ]; then "$PY" scripts/matched.py 100 101 102 103 104; fi
 "$PY" scripts/matched.py
 "$PY" scripts/transfer_stress.py
+"$PY" scripts/risk_profile.py
 "$PY" scripts/tour_ratios.py
 "$PY" scripts/export_followup.py
 "$PY" scripts/check_followup.py

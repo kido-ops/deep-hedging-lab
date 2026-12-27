@@ -375,11 +375,22 @@ details.q > summary:hover h2 { color: var(--accent); }
 .stress-case div::before { left:var(--start); width:var(--span); height:3px; top:5px; }
 .stress-case div::after { left:var(--point); transform:translateX(-50%); width:9px; height:9px; top:2px; border-radius:50%; }
 
-.classic-check { width:100%; min-width:0; font:15px/1.4 var(--font-ui); }
-.classic-check label { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
-.classic-check select { flex:1; min-width:min(100%,235px); max-width:100%; min-height:44px; padding:6px; font:inherit; font-size:16px; background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:6px; }
+.classic-check, .risk-view { width:100%; min-width:0; font:15px/1.4 var(--font-ui); }
+.classic-check label, .risk-view label { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
+.classic-check select, .risk-view select { flex:1; min-width:min(100%,235px); max-width:100%; min-height:44px; padding:6px; font:inherit; font-size:16px; background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:6px; }
 .classic-score { display:grid; grid-template-columns:1fr auto; gap:2px 6px; border-bottom:1px solid var(--line); padding:8px 0; }
 .classic-score:first-of-type { color:var(--ink); border-left:3px solid var(--nn); padding-left:8px; font-weight:600; }
 .classic-score b, .classic-score small { font: 13px/1.4 var(--font-mono); }
 .classic-score small { grid-column:1/-1; color:var(--muted); }
-.classic-check [aria-live] > small { display:block; margin-top:10px; }
+.classic-check [aria-live] > small, .risk-view [aria-live] > small { display:block; margin-top:10px; }
+
+.risk-view table { table-layout:fixed; font:14px/1.4 var(--font-ui); font-variant-numeric:tabular-nums; }
+.risk-view caption { text-align:left; font-weight:600; margin-bottom:10px; }
+.risk-view th:first-child { width:28%; }
+.risk-view th, .risk-view td { padding:9px 2px; white-space:normal; }
+.risk-view td strong { background:color-mix(in srgb,var(--nn) 13%,transparent); padding:2px; border-radius:3px; }
+.risk-note { border-left:3px solid var(--nn); padding-left:12px; margin-top:14px; }
+@media(max-width:400px) {
+  .risk-view table { font-size:13px; }
+  .risk-view th { font-size:11px; }
+}

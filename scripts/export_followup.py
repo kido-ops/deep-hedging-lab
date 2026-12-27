@@ -14,6 +14,7 @@ def bundle():
         "challenge": "challenge",
         "matched": "matched",
         "stress": "transfer_stress",
+        "risk": "risk_profile",
         "ratios": "tour_ratios",
     }
     return {k: json.loads((ROOT / "results" / f"{v}.json").read_text()) for k, v in sources.items()}

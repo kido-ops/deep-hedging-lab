@@ -161,6 +161,21 @@ These are post hoc diagnostics on the six samples above. The checkpoint groups, 
 | 916005 | rv_delta | 5.4201 | 4.5297 | +0.8903 [+0.8343, +0.9456] |
 | 916005 | rv_ww | 5.5605 | 4.5297 | +1.0307 [+0.9637, +1.0943] |
 
+### Risk profiles
+
+Run `PYTHONPATH=src:scripts python scripts/risk_profile.py` from the repository root after the fits are available. The [table](README.md#trading-costs-and-the-worst-1) reuses these draws. It is a descriptive comparison with no new hypothesis tests or additional independent observations.
+
+| Simulation | Seed | Paths | Worst 5% | Worst 1% |
+|---|---:|---:|---:|---:|
+| Merton (8 expected jumps/year) | 916000 | 20,000 | 1,000 | 200 |
+| Rough Bergomi | 916005 | 20,000 | 1,000 | 200 |
+| GBM | 840002 | 50,000 | 2,500 | 500 |
+| Heston | 840003 | 50,000 | 2,500 | 500 |
+
+All cases use the 20% scenario input, a short 30-step ATM call, zero rates and a 10 bp proportional fee. Each network group uses seeds 100–104 and trades its mean position. The classical rule is textbook WW. Costs include opening the hedge and subsequent changes in net inventory, with no terminal stock liquidation. Loss equals the call payoff minus stock trading gains plus costs, before receiving a premium. Mean cost is already part of mean loss.
+
+The standard deviation uses the path count as divisor. Each CVaR uses its own highest losses, so the composition of the tail can differ by strategy. Rankings here are point estimates. A lower CVaR can coexist with more dispersed outcomes or higher average cost. The loss in the worst 1% relies on just 200 or 500 paths per strategy. [Replay code](scripts/risk_profile.py) · [Results](results/risk_profile.json)
+
 ### B3 sensitivity
 
 Unadjusted 95% moving-block intervals in BRL per unit for IV delta minus network CVaR, with prior signals and spreads. The point differences are −0.154 and −0.015. The 20-date case remains the reference. Changing the block length changes the assumed dependence. None of the five is an independent replication.

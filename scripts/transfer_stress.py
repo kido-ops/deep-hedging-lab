@@ -21,12 +21,16 @@ CASES = [
 ]
 
 
-def group_loss(s, vol, kind):
+def group_position(s, vol, kind):
     units = []
     for seed in SEEDS:
         h = policy(seed, kind)
         units.append(torch.cat([rollout(h, b, vol, 0.001) for b in s.split(5000)]))
-    position = torch.stack(units).double().mean(0).float()
+    return torch.stack(units).double().mean(0).float()
+
+
+def group_loss(s, vol, kind):
+    position = group_position(s, vol, kind)
     return -hedge_pl(s, position, 0.001).double().numpy()
 
 

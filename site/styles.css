@@ -409,3 +409,5 @@ details.q > summary:hover h2 { color: var(--accent); }
 .liquidity th:nth-child(2) { width:19%; }
 .liquidity td:last-child { text-align:right; }
 .liquidity caption { margin:6px 0; }
+.liquidity .tail-parts th:first-child { width:70%; text-align:left; }
+.liquidity .tail-parts tr:last-child { border-top:1px solid var(--ink); }

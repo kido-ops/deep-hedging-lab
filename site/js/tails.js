@@ -124,19 +124,39 @@ export function renderLiquidity(host, b) {
     <label>Prior spread <select data-cap><option value="all">All entries</option>
       <option value="30">Up to 30%</option><option value="20">Up to 20%</option><option value="10">Up to 10%</option></select></label>
     <label>Exit <select data-exit><option value="">Day 5 target</option><option value="expiry_">Expiry</option></select></label>
+    <label>View <select data-breakdown>
+      <optgroup label="Intervals by block length">
+      ${[5,10,20,40,60].map(n=>`<option value="${n}" ${n===20?"selected":""}>Blocks of ${n} dates</option>`).join("")}
+      </optgroup><optgroup label="Worst 5% by hedge">
+      <option value="ensemble">Network breakdown</option><option value="delta">Delta breakdown</option>
+      <option value="iv">IV delta breakdown</option><option value="ww">WW breakdown</option></optgroup>
+    </select></label>
     <div aria-live="polite"></div></div>`;
+  const view = host.querySelector("[data-breakdown]");
   const cap = host.querySelector("[data-cap]"), exit = host.querySelector("[data-exit]");
   function update() {
     const r = b[exit.value+"liquidity"][cap.value];
     const names = {delta:"Delta",iv:"IV delta",ww:"WW",ensemble:"Network"};
+    const key = view.value;
+    const tail = r.tails[key];
+    if (tail) {
+      const labels = {mark:"Repricing and hedge",option:"Option spread",etf:"ETF spread",funding:"Funding"};
+      host.querySelector("[aria-live]").innerHTML = `
+        <strong>${names[key]} · ${r.tail} worst of ${r.entries.toLocaleString("en-US")} trades</strong>
+        <table class="tail-parts"><caption>${tail.dates} entry dates in this tail · R$ per unit</caption>
+        <tbody>${Object.entries(labels).map(([k,label])=>`<tr><th scope="row">${label}</th><td>${fixed(tail.parts[k])}</td></tr>`).join("")}
+        <tr><th scope="row">Average loss</th><td><strong>${fixed(r.scores[key])}</strong></td></tr></tbody></table>
+        <small>Option spreads account for ${pc(tail.parts.option/r.scores[key])} of this loss. Each hedge has its own worst trades. Rounding may affect totals.</small>`;
+      return;
+    }
     host.querySelector("[aria-live]").innerHTML = `
       <strong>${r.entries.toLocaleString("en-US")} entries · ${r.dates} dates</strong>
       <table><caption>Average of the worst ${r.tail} losses · R$ per unit</caption>
       <thead><tr><th>Hedge</th><th>Loss</th><th>Minus network [95% CI]</th></tr></thead>
-      <tbody>${Object.entries(names).map(([key,name])=>`<tr><th scope="row">${name}</th><td>${fixed(r.scores[key])}</td><td>${key==="ensemble" ? "Reference" : fmt(r.intervals[key])}</td></tr>`).join("")}</tbody></table>
-      <small>Negative favors the classical hedge. Each interval uses 2,000 paired resamples in blocks of 20 entry dates. No adjustment for multiple comparisons.</small>`;
+      <tbody>${Object.entries(names).map(([key,name])=>`<tr><th scope="row">${name}</th><td>${fixed(r.scores[key])}</td><td>${key==="ensemble" ? "Reference" : fmt(r.blocks[view.value][key])}</td></tr>`).join("")}</tbody></table>
+      <small>Negative favors the classical hedge. Each interval uses 2,000 paired resamples in blocks of ${key} entry dates. Same trades across block lengths. No adjustment for multiple comparisons.</small>`;
   }
-  cap.onchange = exit.onchange = update;
+  cap.onchange = exit.onchange = view.onchange = update;
   update();
 }
 
@@ -157,10 +177,10 @@ export function renderTails(host,data) {
     <label><input type="checkbox" checked data-lag> Use the prior close for hedge decisions</label>
     <label><input type="checkbox" checked data-spread> Cross the quoted spreads</label></fieldset></div>
     <div class="tail-output" aria-live="polite"></div></div>
-    <p><strong>Missing prices can reverse rankings.</strong> In the full sample, 207 ETF exits at expiry lacked quotes. Raising the assumed exit half-spread from 0.25% to 2% moved Whalley–Wilmott (WW) from lowest to highest tail loss. We use 1% as the reference.</p>
+    <p><strong>Missing prices can reverse rankings.</strong> Across all 2,447 entries, 207 lacked an ETF quote at expiry. Raising the assumed exit half-spread from 0.25% to 2% moved Whalley–Wilmott (WW) from lowest to highest tail loss. We use 1% as the reference.</p>
     <details id="liquidity"><summary>Do tighter option spreads change the outcome?</summary>
     <div class="tail-layout"><div><p>Screen by the previous closing gap between option ask and bid, divided by their midpoint. This separate comparison always uses prior signals and quoted spreads, independent of the switches above.</p>
-    <p>At 10% or less, the network lost more in the worst 5% than all three rules at the day-five target. At expiry, every interval included zero. IV delta uses volatility inferred from option prices.</p>
+    <p>At the 10% cap, all five block lengths favor the three classical rules at the day-five target. At expiry, every interval for that cap includes zero. Choose a hedge under View to see what made up its worst losses. IV delta uses volatility inferred from option prices.</p>
     <p>These exploratory groups overlap. Different contracts qualify at each cutoff. A tight spread yesterday does not guarantee a trade today.</p></div><div data-liquidity></div></div></details>
     <details><summary>What changes when we specialize the training?</summary>
     <p>Five networks and five four-parameter bands around Black–Scholes delta trained under each recipe. Each fit used 600 updates. We traded the mean positions within each group. Each row uses 50,000 fresh paths. Lower dollar loss is better.</p>

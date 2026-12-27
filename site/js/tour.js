@@ -191,16 +191,16 @@ const SLIDES = [
   },
   {
     id: "tail", chap: "Worst losses", title: "What happens on bad days?", when: () => !!follow,
-    body: () => `<p>A strategy can do well most days and still suffer a few huge losses. We retrained 20 networks to focus on the worst 5% and traded their average position.</p>
+    body: () => `<p>A strategy can do well most days and still suffer a few huge losses. We trained 20 networks to focus on the worst 5% and traded their average position.</p>
       <p>Average loss in the worst 5% fell 0.66% against a fixed rule in the planned test. Two groups of 20 showed no clear advantage over a rule tailored to jumps. Shorter bars are better within each chart.</p>`,
     take: () => `On Brazilian quotes we found no clear winner at expiry. A rule using option prices looked better for early exits, but the evidence depended on how we grouped dates. Trades are hypothetical.`,
     visual: "tail",
   },
   {
     id: "liquidity", chap: "Liquidity", title: "Does a tighter spread help?",
-    body: () => `<p>The spread is the gap between buying and selling prices. We divided yesterday’s closing gap by the midpoint. Try a 10% limit and switch the exit date.</p>
-      <p>For the five-day target the network had higher severe losses than all three rules at that limit. At expiry the differences were uncertain. The filter changes which contracts qualify.</p>`,
-    take: () => "Missing prices matter too. For 207 exits at expiry we had to estimate trading costs. In the full sample, raising that estimate from 0.25% to 2% moved the classic WW band from first to last.",
+    body: () => `<p>The spread is the gap between buying and selling prices. We divided yesterday’s closing gap by the midpoint. Choose a 10% cap. Under View, vary the number of dates sampled together or explore each hedge’s worst losses.</p>
+      <p>At that cap, all five block lengths favored the classical rules for the day-five target. At expiry the differences were uncertain. The same trades are reused across block lengths.</p>`,
+    take: () => "Across all 2,447 entries, 207 lacked ETF quotes at expiry. Raising the assumed half-spread for those exits from 0.25% to 2% moved the classic WW band from first to last in the full sample.",
     visual: "liquidity",
   },
   {
@@ -594,7 +594,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=liq10").then(r=>r.json())]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=liq12").then(r=>r.json())]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   if (quick) slides = slides.filter(s => ["start","sold","delta","band","network","tail","liquidity"].includes(s.id));

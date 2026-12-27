@@ -84,9 +84,18 @@ CVaR 95% in reais per ETF unit. Lower is better. Dates count distinct entry sess
 | Expiry | 20% | 1948 | 257 | 2.482 | 2.618 | 2.662 | 2.498 | +0.120 [-0.283, +0.296] |
 | Expiry | 10% | 1337 | 256 | 2.397 | 2.534 | 2.540 | 2.401 | +0.133 [-0.284, +0.301] |
 
-At the 10% cap, all three day-five intervals favor the classical rules. Every expiry interval includes zero. These nested comparisons use 2,000 paired 20-date block draws without multiplicity adjustment. [All differences](FOLLOWUP.md#prior-quote-liquidity-screen)
+**Does the block length matter?** At the 10% cap, all three classical rules had lower estimated tail losses than the network at the five-session target. Their individual 95% intervals exclude zero for blocks of 5, 10, 20, 40 and 60 entry dates. At expiry all include zero. The table uses 20 dates. These exploratory checks reuse the same trades with 2,000 paired draws per block length and no multiplicity adjustment.
 
-**Missing ETF quotes can reverse rankings.** In the full sample, 207 expiry exits needed a proxy. WW moves from lowest to highest tail loss among the four policies when the assumed liquidation half-spread rises from 25 to 200 bp. The main case uses 100 bp. [Sensitivity table](FOLLOWUP.md#b3-sensitivity)
+**What drives the network’s worst losses?** At the same 10% cap, the option spread accounts for 59.7% of the network’s average loss in its worst 67 trades at the five-session target. The 67 trades span 47 entry dates there and 41 at expiry. A tight prior quote does not guarantee a tight exit.
+
+| Network · R$ per unit | Repricing and hedge | Option spread | ETF spread | Funding | CVaR 95% |
+|---|---:|---:|---:|---:|---:|
+| Day 5 target | 0.917 | 1.834 | 0.077 | 0.242 | 3.070 |
+| Expiry | 0.357 | 0.605 | 0.427 | 1.012 | 2.401 |
+
+[All four hedges and block lengths](FOLLOWUP.md#filtered-tail-diagnostics) · [All differences](FOLLOWUP.md#prior-quote-liquidity-screen)
+
+**Missing ETF quotes can reverse rankings.** Of all 2,447 entries, 207 required an estimated ETF trading cost at expiry. WW moves from lowest to highest tail loss among the four policies when the assumed liquidation half-spread rises from 25 to 200 bp. The main case uses 100 bp. [Sensitivity table](FOLLOWUP.md#b3-sensitivity)
 
 ## Does specialization travel?
 

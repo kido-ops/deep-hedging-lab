@@ -228,6 +228,38 @@ Classical minus ensemble CVaR 95% in BRL per unit. Negative values favor the cla
 
 [Absolute scores](README.md#b3-liquidity) · [Full precision](results/traded.json)
 
+### Filtered tail diagnostics
+
+The following tables use the 10% prior option spread cap (1,337 trades across 256 entry dates). The [interactive comparison](https://deep-hedging-lab.vercel.app/tour.html#liquidity) and [aggregates](results/traded.json) include every cutoff. For each exit and screen, only the block length varies across bootstrap runs. The point estimates and trades stay fixed. These are sensitivity checks on the same sample. The 20-date result remains the reference.
+
+Individual 95% intervals for classical minus network CVaR 95% in BRL per ETF unit. Negative favors the classical hedge.
+
+| Exit | Block (entry dates) | Delta | IV delta | WW |
+|---|---:|---:|---:|---:|
+| Day 5 target | 5 | [-0.421, -0.103] | [-0.476, -0.134] | [-0.169, -0.037] |
+| Day 5 target | 10 | [-0.421, -0.100] | [-0.482, -0.134] | [-0.165, -0.038] |
+| Day 5 target | 20 | [-0.443, -0.100] | [-0.506, -0.133] | [-0.160, -0.055] |
+| Day 5 target | 40 | [-0.444, -0.082] | [-0.533, -0.125] | [-0.163, -0.055] |
+| Day 5 target | 60 | [-0.448, -0.125] | [-0.550, -0.162] | [-0.166, -0.065] |
+| Expiry | 5 | [-0.183, +0.116] | [-0.154, +0.295] | [-0.200, +0.478] |
+| Expiry | 10 | [-0.246, +0.128] | [-0.241, +0.320] | [-0.239, +0.573] |
+| Expiry | 20 | [-0.278, +0.126] | [-0.284, +0.301] | [-0.241, +0.601] |
+| Expiry | 40 | [-0.235, +0.122] | [-0.266, +0.295] | [-0.224, +0.620] |
+| Expiry | 60 | [-0.192, +0.134] | [-0.264, +0.305] | [-0.176, +0.524] |
+
+Rank the filtered trades by total loss separately for each hedge and exit. Average all four components over the same 67 worst observations for that strategy. The mark combines option repricing and ETF trading gains or losses at midpoints. Option spread includes entry and any buyback. ETF spread includes liquidation. Funding is the net financing cost on actual cash balances. Components sum to CVaR before rounding. Differences between components cannot isolate causal effects because tail membership varies. Dates count distinct entry dates in each tail.
+
+| Exit | Policy | Dates | Mark | Option spread | ETF spread | Funding | CVaR |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Day 5 target | Delta | 48 | 0.506 | 1.832 | 0.157 | 0.290 | 2.785 |
+| Day 5 target | IV delta | 50 | 0.400 | 1.910 | 0.153 | 0.282 | 2.745 |
+| Day 5 target | WW | 46 | 0.790 | 1.823 | 0.087 | 0.263 | 2.964 |
+| Day 5 target | Network | 47 | 0.917 | 1.834 | 0.077 | 0.242 | 3.070 |
+| Expiry | Delta | 38 | 0.623 | 0.547 | 0.206 | 1.020 | 2.397 |
+| Expiry | IV delta | 34 | 0.767 | 0.550 | 0.196 | 1.021 | 2.534 |
+| Expiry | WW | 37 | 0.403 | 0.493 | 0.461 | 1.183 | 2.540 |
+| Expiry | Network | 41 | 0.357 | 0.605 | 0.427 | 1.012 | 2.401 |
+
 ### Computation and uncertainty
 
 One local CPU thread, Apple Silicon, 512 simulated paths × 30 steps. Median milliseconds per batch after warmup (seven repeats, three for projection). Delta 1.86, WW 4.54, one network 4.41, five 22.01, twenty 96.46. Building the projection grid and looking up targets took 1,367.81 ms. Applying the adaptive band to prepared targets took 0.47 ms. A cached grid changes the comparison. This measures batch computation only. [Machine record](results/timing.json)

@@ -82,7 +82,11 @@ def date_intervals(dates, losses, block=20):
     }
 
 
-def liquidity_panel(prior, dates, losses, full):
+def block_grid(dates, losses):
+    return {str(k): date_intervals(dates, losses, k) for k in (5, 10, 20, 40, 60)}
+
+
+def liquidity_panel(prior, dates, losses, full, components):
     """Filter only by previous-close option quotes, keeping realized exits intact."""
     bid, ask = np.asarray(prior).T
     panel = {}
@@ -91,12 +95,23 @@ def liquidity_panel(prior, dates, losses, full):
         b, a = np.rint(bid * 100).astype(int), np.rint(ask * 100).astype(int)
         mask = np.ones(len(b), dtype=bool) if cap is None else 200 * (a - b) <= cap * (a + b)
         subset = {k: v[mask] for k, v in losses.items()}
+        blocks = full if cap is None else block_grid(dates[mask], subset)
+        count = math.ceil(0.05 * mask.sum())
+        tails = {}
+        for key, values in subset.items():
+            idx = np.flatnonzero(mask)[np.argsort(-values)[:count]]
+            tails[key] = {
+                "dates": len(np.unique(dates[idx])),
+                "parts": {k: float(v[idx].mean()) for k, v in components[key].items()},
+            }
         panel[str(cap or "all")] = {
             "entries": int(mask.sum()),
             "dates": len(np.unique(dates[mask])),
-            "tail": math.ceil(0.05 * mask.sum()),
+            "tail": count,
+            "tails": tails,
+            "blocks": blocks,
             "scores": {k: es(v) for k, v in subset.items()},
-            "intervals": full if cap is None else date_intervals(dates[mask], subset),
+            "intervals": blocks["20"],
         }
     return panel
 
@@ -285,7 +300,7 @@ def run(folder):
             for spread, pause in [(True, True), (False, True), (True, False)]:
                 entry = bid if spread else (bid + ask) / 2
                 fee = ((ask - bid) / 2 + np.where(h == end, 0, (b - a) / 2)) * spread
-                results, losses = {}, {}
+                results, losses, components = {}, {}, {}
                 for key, u in units.items():
                     actual = suspend(u, good[ix]) if pause else u
                     parts = ledger(
@@ -303,6 +318,7 @@ def run(folder):
                     loss = sum(parts.values())
                     tail = np.argsort(-loss)[: math.ceil(0.05 * n)]
                     losses[key] = loss
+                    components[key] = parts
                     results[key] = {
                         "es": es(loss),
                         "mean": -loss.mean(),
@@ -330,12 +346,9 @@ def run(folder):
                 out[prefix + f"lag{lag}_" + ("spread" if spread else "mid")] = results
                 if lag and spread and pause:
                     out[prefix + "missing_unwind"] = int((~good[j + h]).sum())
-                    blocks = {
-                        str(k): date_intervals(dates, losses, k)
-                        for k in (5, 10, 20, 40, 60)
-                    }
+                    blocks = block_grid(dates, losses)
                     out[prefix + "liquidity"] = liquidity_panel(
-                        option[:, 0, :], dates, losses, blocks["20"]
+                        option[:, 0, :], dates, losses, blocks, components
                     )
                     out[prefix + "blocks"] = blocks
                     out[prefix + "paired_vs_ensemble"] = blocks["20"]

@@ -36,9 +36,20 @@ def check():
             assert group["tail"] == math.ceil(0.05 * n)
             assert n == b["liquidity"][cap]["entries"]
             assert set(group["intervals"]) == {"delta", "iv", "ww"}
-            for key, (v, lo, hi) in group["intervals"].items():
-                assert math.isclose(v, group["scores"][key] - group["scores"]["ensemble"])
-                assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
+            assert group["blocks"]["20"] == group["intervals"]
+            assert set(group["blocks"]) == {"5", "10", "20", "40", "60"}
+            for contrasts in group["blocks"].values():
+                assert contrasts.keys() == group["intervals"].keys()
+                for key, (v, lo, hi) in contrasts.items():
+                    assert math.isclose(v, group["scores"][key] - group["scores"]["ensemble"])
+                    assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
+            assert group["tails"].keys() == group["scores"].keys()
+            for key, tail in group["tails"].items():
+                assert 0 < tail["dates"] <= min(group["tail"], dates)
+                assert set(tail["parts"]) == {"mark", "option", "etf", "funding"}
+                assert math.isclose(sum(tail["parts"].values()), group["scores"][key])
+                if cap == "all":
+                    assert tail["parts"] == b[prefix + "lag1_spread"][key]["tail"]
         blocks = b[prefix + "blocks"]
         assert blocks["20"] == b[prefix + "paired_vs_ensemble"]
         assert set(blocks) == {"5", "10", "20", "40", "60"}

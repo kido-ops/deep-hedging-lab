@@ -251,11 +251,29 @@ def test_risk_profile_pairs_paths_and_ranks_each_tail():
 def test_liquidity_cutoffs_include_exact_midpoint_boundaries(monkeypatch):
     import b3_options as b
 
-    monkeypatch.setattr(b, "date_intervals", lambda dates, losses: {})
+    monkeypatch.setattr(b, "date_intervals", lambda dates, losses, k: {})
     quotes = [(0.95, 1.05), (0.90, 1.10), (0.85, 1.15), (0.84, 1.16)]
     losses = {"ensemble": np.arange(4.0)}
-    panel = b.liquidity_panel(quotes, np.array([0, 0, 1, 2]), losses, {})
+    panel = b.liquidity_panel(
+        quotes, np.array([0, 0, 1, 2]), losses, {"20": {}},
+        {"ensemble": {"mark": losses["ensemble"]}},
+    )
     for cap, n in zip(("all", "30", "20", "10"), (4, 3, 2, 1)):
         assert panel[cap]["entries"] == n
         assert panel[cap]["scores"]["ensemble"] == n - 1
     assert panel["20"]["dates"] == 1
+
+
+def test_filtered_tails_rank_total_loss_separately(monkeypatch):
+    import b3_options as b
+
+    monkeypatch.setattr(b, "date_intervals", lambda dates, losses, k: {"size": k})
+    losses = {"ensemble": np.array([9., 4., 100.]), "delta": np.array([2., 8., 99.])}
+    costs = np.array([1., 3., 4.])
+    parts = {k: {"option": costs, "mark": v - costs} for k, v in losses.items()}
+    quotes = [(1., 1.), (1., 1.), (1., 2.)]
+    row = b.liquidity_panel(quotes, np.arange(3), losses, {"20": {}}, parts)["10"]
+    assert row["tails"]["ensemble"]["parts"] == {"mark": 8., "option": 1.}
+    assert row["tails"]["delta"]["parts"] == {"mark": 5., "option": 3.}
+    assert row["intervals"] == {"size": 20}
+    assert [v["size"] for v in row["blocks"].values()] == [5, 10, 20, 40, 60]

@@ -85,9 +85,9 @@ export function renderClassics(host, stress) {
       <strong>Average loss in the worst 5% · $ per call</strong>
       ${rows.map(([name,score,ci])=>`<div class="classic-score">
         <span>${name}</span><b>${fixed(score)}</b>
-        ${ci ? `<small>Tail-loss reduction ${fmt(ci)}</small>` : ""}
+        ${ci ? `<small>Gap ${fmt(ci)}</small>` : ""}
       </div>`).join("")}
-      <small>Lower loss is better. Positive reductions favour the specialist. Brackets show unadjusted 95% paired intervals.</small>`;
+      <small>Gap = loss minus specialist loss. Positive favors the specialist. Unadjusted paired 95% intervals.</small>`;
   }
   select.addEventListener("change",update);
   update();

@@ -363,3 +363,14 @@ details.q > summary:hover h2 { color: var(--accent); }
 .tail-row i.tail-net { background:var(--nn); }
 @media(max-width:760px){ .tail-layout { grid-template-columns: 1fr; gap:0; } }
 #tails { scroll-margin-top: 16px; }
+
+.stress-chart { width:100%; min-width:0; font:15px/1.35 var(--font-ui); }
+.stress-case { display:grid; grid-template-columns:1fr auto; gap:3px 6px; margin-top:12px; }
+.stress-case b, .stress-case small { font: 13px/1.3 var(--font-mono); }
+.stress-case small { grid-column:1/-1; color:var(--muted); }
+.stress-case div { position:relative; grid-column:1/-1; height:14px;
+  background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat,
+    linear-gradient(var(--muted),var(--muted)) var(--zero) center/1px 100% no-repeat; }
+.stress-case div::before, .stress-case div::after { content:""; position:absolute; background:var(--nn); }
+.stress-case div::before { left:var(--start); width:var(--span); height:3px; top:5px; }
+.stress-case div::after { left:var(--point); transform:translateX(-50%); width:9px; height:9px; top:2px; border-radius:50%; }

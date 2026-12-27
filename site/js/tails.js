@@ -8,6 +8,20 @@ const label = k => k.startsWith("projection_") ? "Jump hedge · width " + k.spli
 export const conclusion = p => p.saving[1] > 0 ? "The ensemble reduced tail loss in this simulation." :
   p.saving[2] < 0 ? "The classical rule reduced tail loss in this simulation." : "The simulation left the difference uncertain.";
 
+export function stressChart(stress) {
+  const rows = stress.rows;
+  const left = Math.min(0, ...rows.map(r => r.saving[1])) - 0.025;
+  const right = Math.max(0, ...rows.map(r => r.saving[2])) + 0.025;
+  const x = v => 100 * (v - left) / (right - left);
+  return `<div class="stress-chart"><strong>Reduction in tail loss · $ per call</strong><br><small>The vertical tick marks zero savings.</small>
+    ${rows.map(({model,vol,rate,saving:[v,lo,hi]}) => {
+      const name = model === "merton" ? `Merton · ${rate}/yr · ${Math.round(vol*100)}%` : "Rough Bergomi · 20%";
+      return `<div class="stress-case"><span>${name}</span><b>${signed(v)}</b>
+        <div aria-hidden="true" style="--zero:${x(0)}%;--start:${x(lo)}%;--span:${x(hi)-x(lo)}%;--point:${x(v)}%"></div>
+        <small>95% interval [${signed(lo)}, ${signed(hi)}]</small></div>`;
+    }).join("")}</div>`;
+}
+
 export function tailBars(data, caseName="expiry_lag1_spread",compact=false) {
   const p = data.primary, b = data.b3[caseName];
   const bars = (title,rows,prefix) => {
@@ -41,6 +55,12 @@ export function renderTails(host,data) {
     <div class="scroll"><table><thead><tr><th>Market</th><th>Broad net</th><th>Broad band</th><th>Jump net</th><th>Jump band</th></tr></thead><tbody>
     ${Object.entries(data.matched).map(([k,x])=>`<tr><th>${k.toUpperCase()}</th>${["wide_net","wide_band","special_net","special_band"].map(n=>`<td>${fixed(x.scores[n])}</td>`).join("")}</tr>`).join("")}
     </tbody></table></div><p>The jump specialists also beat the separately calibrated projection band in Merton by ${fmt(data.matched.merton.against_projection)} dollars. Their losses exceeded the generalists’ in GBM and Heston. Training changed both market variety and quote noise. Intervals are exploratory and hold fitted policies fixed.</p></details>
+    <details id="stress"><summary>Six more tests of the Merton specialist</summary>
+    <div class="tail-layout"><div><p>We kept both groups of five networks fixed. Each test uses 20,000 fresh paths. Positive savings mean the specialist had lower average loss in the worst 5%. The dot marks the estimate and the line shows an unadjusted paired interval.</p>
+    <p>Merton labels give the expected jumps per year and annual volatility. We include every path, even when no jump occurs. At 30% volatility the interval crosses zero.</p>
+    <p>The biggest observed reduction came in Rough Bergomi, a continuous model with irregular volatility. Neither group trained on it. This result alone cannot explain what the networks learned.</p>
+    <p><a href="tour.html#stress">Open the guided explanation</a> · <a href="https://github.com/kido-ops/deep-hedging-lab/blob/main/results/transfer_stress.json">Full estimates</a></p></div>
+    ${stressChart(data.stress)}</div></details>
     <details><summary>Does a simpler rule catch up?</summary>
     <p>On 100,000 separate simulated paths, we compared two groups of 20 networks with a four-parameter rule tuned directly for the worst 5%. Its four parameters control widths around a model-based hedge that knows the jump distribution. The networks trained on mixed markets. Lower loss is better.</p>
     <p>Fixed band $${fixed(c.constant)} · Adaptive band $${fixed(c.adaptive)} · First group $${fixed(c.groups[20][0])} · New group $${fixed(c.groups[20][1])}.</p>

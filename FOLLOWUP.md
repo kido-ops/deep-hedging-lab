@@ -121,6 +121,16 @@ Each fit uses 600 batches of 512, Adam starting at 0.002 with cosine decay, grad
 
 Evaluate on 50,000 fresh ATM paths per market at 20%, seeds 840001–840003 in the order Merton, GBM, Heston. Same 30 steps and no terminal unwind as the primary simulation. Report dollars per call before premium. The projection comparison reuses the previously tuned parameters on the new Merton paths. Intervals use 2,000 paired path draws with fixed policies and no multiplicity adjustment. [Full results](results/matched.json) · [Summary](README.md#does-specialization-travel)
 
+### Six transfer checks
+
+These exploratory scenarios were first examined during review, after the registered test. The published rerun uses the same six evaluation seeds as that review. The 120,000 paths are separate from the earlier 50,000 per market. No model selection or retraining occurs. See the [table](README.md#six-further-transfer-checks) and [machine-readable estimates](results/transfer_stress.json).
+
+* Run `PYTHONPATH=src:scripts python scripts/transfer_stress.py` from the root with the pinned numerical dependencies. The follow-up pipeline also runs this step before exporting the site.
+* Use seeds 916000–916005 in table order and checkpoints 100–104 in both groups. Each network uses its own position history. The ensemble averages positions and pays 10 bp on net trades, with no terminal stock liquidation. All options start at the money and run for 30 steps.
+* In Merton, change one input at a time from 20% annual total log-return volatility and eight expected jumps per year. The simulator recalculates diffusion volatility as the square root of total variance less the jump contribution. Jump sizes retain their original distribution. At fixed total volatility, changing jump frequency also changes the diffusion component. No filtering by realized jumps occurs.
+* Rough Bergomi uses a flat initial variance curve of 0.04, H = 0.1, vol-of-vol parameter 1.9, correlation −0.9 and eight simulation substeps per hedge step. No jumps enter its price process. All hedgers receive the scenario's quoted volatility.
+* Compute each group's mean loss before premium over its own 1,000 worst paths. Subtract the specialist score from the generalist score. Recompute both tails for each of 2,000 shared path resamples (bootstrap seed 820027). Report marginal 2.5th and 97.5th percentiles. These intervals omit training variability and multiple-comparison adjustment. Differences in training markets, volatility ranges and quote noise remain confounded.
+
 ### B3 sensitivity
 
 Unadjusted 95% moving-block intervals in BRL per unit for IV delta minus network CVaR, with prior signals and spreads. The point differences are −0.154 and −0.015. The 20-date case remains the reference. Changing the block length changes the assumed dependence. None of the five is an independent replication.

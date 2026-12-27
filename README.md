@@ -4,7 +4,7 @@
 
 **Does a neural hedger beat Black-Scholes delta and Whalley-Wilmott, and what happens when it is trained on the wrong model?**
 
-**Main finding.** A 20-network hedge reduced average tail loss by 0.66% against a fixed-width jump hedge in the registered test. Neither of two independently trained ensembles showed a clear advantage against an adaptive four-parameter rule in a separate exploratory test. The rule uses the known jump distribution. A new Merton specialist beat that rule in a separate replay but transferred poorly to two other simulators. Brazilian option quotes showed no consistent neural advantage. [Results](#new-study--mean-loss-in-the-worst-5)
+**Main finding.** A 20-network hedge reduced average tail loss by 0.66% against a fixed-width jump hedge in the registered test. Neither of two independently trained ensembles showed a clear advantage against an adaptive four-parameter rule in a separate exploratory test. The rule uses the known jump distribution. A Merton specialist beat that rule in a separate replay. It trailed the generalist in GBM and Heston and led in Rough Bergomi. Brazilian option quotes showed no consistent neural advantage. [Results](#new-study--mean-loss-in-the-worst-5)
 
 A systematic study of hedging a short European call (and a call spread) under proportional transaction costs, Merton jumps
 and Heston stochastic volatility. It asks four questions a quant would ask of any neural hedger:
@@ -70,6 +70,23 @@ has them can run the same test locally (`--csv prices.csv`) or in the site, wher
 | Heston | 4.338 | 4.379 | 4.427 | 4.550 | −0.090 [−0.104, −0.076] |
 
 On these Merton paths the projection rule scored 5.582. The specialist saved $0.197 [0.174, 0.220] against it. Training changed both the mix of markets and quote noise. These unadjusted intervals condition on the fitted policies. Inconclusive comparisons do not establish equivalence. [Methods, execution stress and timings](FOLLOWUP.md#specialization-and-transfer) · [Tour chapter](https://deep-hedging-lab.vercel.app/tour.html#transfer)
+
+### Six further transfer checks
+
+We kept the same two groups of five networks and generated 20,000 new paths per case. Each policy starts from Black–Scholes delta and learns band widths from hedging losses. These networks can also shift the centre. The table reports CVaR 95 in dollars per call. Positive savings favour the Merton specialist.
+
+| Simulation | Volatility | Expected jumps/year | Broad | Specialist | Saving [95% interval] |
+|---|---:|---:|---:|---:|---:|
+| Merton | 20% | 8 | 5.608 | 5.445 | +0.163 [+0.126, +0.200] |
+| Merton | 20% | 4 | 5.115 | 5.007 | +0.108 [+0.079, +0.138] |
+| Merton | 20% | 12 | 5.865 | 5.628 | +0.237 [+0.202, +0.276] |
+| Merton | 15% | 8 | 5.215 | 5.037 | +0.178 [+0.144, +0.212] |
+| Merton | 30% | 8 | 6.831 | 6.829 | +0.002 [-0.041, +0.042] |
+| Rough Bergomi | 20% | — | 5.064 | 4.530 | +0.534 [+0.503, +0.561] |
+
+The specialist’s advantage persisted at both alternative jump rates. At 30% volatility the interval includes zero. The largest estimated reduction came in Rough Bergomi, a continuous model unseen in training. We measured losses across all simulated paths, including those without jumps. This comparison cannot isolate the effect of individual jumps.
+
+These six exploratory intervals are unadjusted and conditional on the fitted networks. [Protocol distinction and reproduction](FOLLOWUP.md#six-transfer-checks) · [Full numbers](results/transfer_stress.json) · [Guided chart](https://deep-hedging-lab.vercel.app/tour.html#stress)
 
 ## Reading the original results
 

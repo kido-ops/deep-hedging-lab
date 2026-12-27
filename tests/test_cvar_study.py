@@ -188,3 +188,19 @@ def test_fallback_spread_only_changes_forced_unwind():
         )
 
     assert np.allclose(loss(200) - loss(25), 105 * 0.0175)
+
+
+def test_transfer_stress_design_and_export():
+    import json
+
+    from transfer_stress import CASES, SEEDS
+
+    root = Path(__file__).resolve().parents[1]
+    data = json.loads((root / "results/transfer_stress.json").read_text())
+    assert data["fits"] == list(SEEDS)
+    rows = data["rows"]
+    assert [(r["model"], r["vol"], r["rate"]) for r in rows] == CASES
+    assert len(rows) * data["paths_per_case"] == 120000
+    assert data == json.loads((root / "site/data/followup.json").read_text())["stress"]
+    for row in rows:
+        assert np.isclose(row["wide"] - row["special"], row["saving"][0])

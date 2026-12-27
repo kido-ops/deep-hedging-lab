@@ -1,4 +1,4 @@
-import { tailBars } from "./tails.js";
+import { tailBars, stressChart } from "./tails.js";
 // Guided tour: one idea per chapter, in plain language, every number read from the study files.
 // Chapters 1-4 tell one continuous story on the same simulated path: you sold an option →
 // delta hedging → the classical no-trade band → the band the network learned.
@@ -119,8 +119,8 @@ const SLIDES = [
   },
   {
     id: "network", chap: "The idea", title: "Let a neural network draw the band.",
-    body: () => `<p>Same inputs, but now a ${term("network", "neural network")} draws the band's edges. It learned them by hedging millions of simulated paths and keeping whatever made hedging cheapest.</p>
-      <p>Unlike the formula, it can bend the band: the green one is not centred on delta.</p>`,
+    body: () => `<p>Starting from Black–Scholes delta, a ${term("network", "neural network")} learns the distance to each edge of the band from simulated hedging losses.</p>
+      <p>The two distances can differ, so the green band can be wider on one side.</p>`,
     score: ["delta", "ww", "nn"], scene: { hedgers: ["delta", "ww", "nn"], bands: ["ww", "nn"] },
   },
   {
@@ -197,9 +197,15 @@ const SLIDES = [
   },
   {
     id: "transfer", chap: "Specialization", title: "Does practice travel?",
-    body: () => `<p>We trained one group of five networks on several markets and another five only on sudden jumps. Each saw the same number of examples.</p><p>On 50,000 new paths per market, the specialists reduced severe losses in the jump market but increased them in both others.</p>`,
+    body: () => `<p>We trained one group of five networks on several markets and another five on a single model where prices can jump. Each saw the same number of examples.</p><p>On 50,000 new paths per market, the specialists reduced severe losses in the Merton simulation but increased them in both others. We included paths with and without jumps.</p>`,
     take: () => "This separate experiment changes both market variety and the accuracy of the volatility estimate during training. We cannot tell which change mattered more.",
     visual: "transfer",
+  },
+  {
+    id: "stress", chap: "Six checks", title: "What if the market changes?",
+    body: () => `<p>We kept the same networks and ran 20,000 new paths per case. A positive number means the specialist lost less in the worst 5%.</p><p>The first five rows vary how often prices jump each year or how much prices move overall. At 30% volatility the interval includes zero.</p>`,
+    take: () => "The biggest reduction appeared in Rough Bergomi, a market with uneven volatility and no price jumps. Neither group trained there. These exploratory intervals cover one comparison at a time.",
+    visual: "stress",
   },
   {
     id: "you", chap: "Your turn", title: "Now try to beat it yourself.",
@@ -221,7 +227,7 @@ function renderCover(dir) {
       <div class="t-copy">
         <div class="t-kicker"><span class="pill">Guided tour</span>${ch.length} short chapters · about 2 minutes</div>
         <h1 class="t-hero">How a neural network learns when <em>not</em> to trade.</h1>
-        <p class="t-lede">A network trained for jumps protected the seller better when jumps happened. It did worse in two other simulations. Every
+        <p class="t-lede">A network trained in a market with jumps reduced severe losses in that simulation. In other markets the results varied. Every
           <button type="button" class="term" data-def="tour">dotted word</button> has a short definition.</p>
         <div class="t-cover-cta">
           <button type="button" class="t-start" id="t-start">Start the tour <span class="arr" aria-hidden="true">→</span></button>
@@ -272,7 +278,7 @@ function drawVisual(S, animate) {
   const vis = $("t-vis");
   if (S.scene) return storyVisual(vis, S, animate && !reduced);
   if (!vis) return;
-  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, transfer: transferVisual, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
+  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, transfer: transferVisual, stress: el => { el.innerHTML = stressChart(follow.stress); }, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
 }
 
 const stacked = () => matchMedia("(max-width: 960px), (max-height: 640px)").matches;
@@ -567,7 +573,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=matched1").then(r=>r.json())]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=stress6").then(r=>r.json())]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   bindNav();

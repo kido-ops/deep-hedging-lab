@@ -43,6 +43,14 @@ def check():
         for key in ("ww", "delta"):
             value, low, high = site["ratios"][m][key]
             assert low < value < high
+    stress = site["stress"]
+    assert stress["paths_per_case"] == 20000 and stress["fits"] == list(range(100, 105))
+    rows = stress["rows"]
+    assert [r["seed"] for r in rows] == list(range(916000, 916006))
+    for r in rows:
+        point, low, high = r["saving"]
+        assert math.isclose(point, r["wide"] - r["special"])
+        assert math.isfinite(low) and math.isfinite(high) and low <= high
     c = site["challenge"]
     for size, values in c["groups"].items():
         assert len(values) * int(size) == 40

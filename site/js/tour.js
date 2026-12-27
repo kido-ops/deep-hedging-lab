@@ -215,8 +215,8 @@ const SLIDES = [
   },
   {
     id: "risk", chap: "Costs and losses", title: "What does protection cost?",
-    body: () => `<p>Compare the classic Whalley–Wilmott rule (WW) with two groups of five networks. Mean loss already includes trading costs, before the seller receives the premium.</p><p>Standard deviation (SD) measures how widely losses vary. CVaR 95% averages the worst 5% of losses. CVaR 99% zooms in on the worst 1%.</p>`,
-    take: () => "Try switching from Merton to GBM. The lowest cost and the smallest extreme loss can belong to different hedges. Small differences may be chance.",
+    body: () => `<p>In Merton, the adaptive projection uses information about jumps. Uncheck it to compare both groups of five networks with Whalley–Wilmott (WW). Mean loss already includes trading costs, before the seller receives the premium.</p><p>Standard deviation (SD) measures how widely losses vary. CVaR 95% averages the worst 5% of losses. CVaR 99% zooms in on the worst 1%.</p>`,
+    take: () => "Select 95% intervals. Against the projection, the specialist loses about 2 cents more on average but 33 cents less in the worst 1%. An interval crossing zero leaves the direction uncertain.",
     visual: "risk",
   },
   {
@@ -585,7 +585,7 @@ function bindNav() {
 
 async function start() {
   const opt = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=risk8").then(r=>r.json())]);
+  [R, nets, W, A, L, follow] = await Promise.all([fetch("data/results.json").then((r) => r.json()), fetch("data/networks.json").then((r) => r.json()), opt("data/walkforward.json"), opt("data/advanced.json"), opt("data/limits.json"), fetch("data/followup.json?v=risk9").then(r=>r.json())]);
   story = buildStory();
   slides = SLIDES.filter((s) => !s.when || s.when());
   bindNav();

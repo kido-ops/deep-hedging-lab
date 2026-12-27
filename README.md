@@ -116,6 +116,7 @@ USD per call. Mean loss includes trading costs and excludes the option premium. 
 | Simulation | Hedge | Mean cost | Mean loss | Loss SD | CVaR 95% | CVaR 99% |
 |---|---|---:|---:|---:|---:|---:|
 | Merton | WW | 0.1114 | 2.8098 | 1.1069 | 6.0030 | 7.8634 |
+| Merton | Adaptive projection | 0.1019 | 2.7945 | 1.1091 | 5.6382 | 7.1834 |
 | Merton | Generalist | 0.1179 | 2.8141 | 1.1114 | 5.6080 | 7.0454 |
 | Merton | Specialist | 0.1166 | 2.8115 | 1.1505 | 5.4447 | 6.8510 |
 | Rough Bergomi | WW | 0.1097 | 2.5434 | 0.9607 | 4.9945 | 6.2868 |
@@ -129,6 +130,25 @@ USD per call. Mean loss includes trading costs and excludes the option premium. 
 | Heston | Specialist | 0.1260 | 2.8328 | 0.8728 | 4.4274 | 4.8752 |
 
 These descriptive estimates reuse the 20,000-path transfer samples for Merton and Rough Bergomi and the 50,000-path matched-budget samples for GBM and Heston. Both networks are groups of five. Compare policies within each market. Small differences in sample averages may be noise. [Interactive comparison](https://deep-hedging-lab.vercel.app/tour.html#risk) · [Definitions and replication](FOLLOWUP.md#risk-profiles) · [Full precision](results/risk_profile.json)
+
+#### How much does the benchmark matter?
+
+Against the adaptive projection in Merton, the specialist **increased mean loss by $0.0170** but **reduced CVaR 99% by $0.3324** per call. The latter gap was $1.0124 against WW. These five-network comparisons use a different sample and tail threshold from the registered test.
+
+Savings in USD per call equal benchmark minus network. Positive values favor the network. Brackets give individual 95% confidence intervals from 2,000 paired path resamples. These exploratory intervals cover simulation noise with fixed policies. They exclude retraining uncertainty and have no adjustment for multiple comparisons.
+
+| Market | Benchmark | Network | Mean saving [95% CI] | CVaR 99% saving [95% CI] |
+|---|---|---|---:|---:|
+| Merton | WW | Generalist | -0.00433 [-0.01111, +0.00221] | +0.81803 [+0.71183, +0.93008] |
+| Merton | WW | Specialist | -0.00169 [-0.01119, +0.00783] | +1.01238 [+0.86432, +1.16723] |
+| Merton | Adaptive projection | Generalist | -0.01962 [-0.02515, -0.01375] | +0.13804 [+0.02458, +0.25274] |
+| Merton | Adaptive projection | Specialist | -0.01698 [-0.02209, -0.01185] | +0.33238 [+0.22554, +0.44626] |
+| Rough Bergomi | WW | Generalist | -0.00919 [-0.01543, -0.00277] | +0.25099 [+0.14534, +0.35922] |
+| Rough Bergomi | WW | Specialist | -0.00666 [-0.01438, +0.00152] | +0.85535 [+0.75157, +0.96155] |
+| GBM | WW | Generalist | -0.01239 [-0.01634, -0.00820] | +0.09589 [+0.05365, +0.13829] |
+| GBM | WW | Specialist | -0.01876 [-0.02419, -0.01307] | +0.00185 [-0.03779, +0.04083] |
+| Heston | WW | Generalist | -0.00806 [-0.01210, -0.00389] | +0.59531 [+0.54767, +0.64100] |
+| Heston | WW | Specialist | -0.00924 [-0.01463, -0.00353] | +0.45433 [+0.40217, +0.50751] |
 
 ## Reading the original results
 

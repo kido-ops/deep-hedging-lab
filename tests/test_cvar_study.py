@@ -233,3 +233,16 @@ def test_risk_profile_cost_sd_and_independent_tail_sizes():
     assert score["cvar95"] == 97
     assert score["cvar99"] == 99
     assert summarize(losses[:3], np.zeros(3))["cvar99"] == 99
+
+
+def test_risk_profile_pairs_paths_and_ranks_each_tail():
+    from risk_profile import paired_intervals
+
+    x = np.arange(200.0)
+    ci = paired_intervals(
+        {"ww": x + 3, "projection": x - 2, "special": x, "wide": x[::-1]}, draws=50
+    )
+    for metric in ("mean", "cvar99"):
+        assert np.allclose(ci["ww"]["special"][metric], [3] * 3)
+        assert np.allclose(ci["projection"]["special"][metric], [-2] * 3)
+    assert ci["ww"]["wide"]["cvar99"][0] == 3

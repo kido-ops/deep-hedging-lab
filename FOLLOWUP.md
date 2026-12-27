@@ -172,9 +172,13 @@ Run `PYTHONPATH=src:scripts python scripts/risk_profile.py` from the repository 
 | GBM | 840002 | 50,000 | 2,500 | 500 |
 | Heston | 840003 | 50,000 | 2,500 | 500 |
 
-All cases use the 20% scenario input, a short 30-step ATM call, zero rates and a 10 bp proportional fee. Each network group uses seeds 100–104 and trades its mean position. The classical rule is textbook WW. Costs include opening the hedge and subsequent changes in net inventory, with no terminal stock liquidation. Loss equals the call payoff minus stock trading gains plus costs, before receiving a premium. Mean cost is already part of mean loss.
+All cases use the 20% scenario input, a short 30-step ATM call, zero rates and a 10 bp proportional fee. Each network group uses seeds 100–104 and trades its mean position. All markets use textbook WW as a reference. Merton also uses the adaptive jump projection with the fitted parameters from [the challenge](results/challenge.json), held fixed on replay. Costs include opening the hedge and subsequent changes in net inventory, with no terminal stock liquidation. Loss equals the call payoff minus stock trading gains plus costs, before receiving a premium. Mean cost is already part of mean loss.
 
 The standard deviation uses the path count as divisor. Each CVaR uses its own highest losses, so the composition of the tail can differ by strategy. Rankings here are point estimates. A lower CVaR can coexist with more dispersed outcomes or higher average cost. The loss in the worst 1% relies on just 200 or 500 paths per strategy. [Replay code](scripts/risk_profile.py) · [Results](results/risk_profile.json)
+
+For both network groups we report benchmark minus network in USD per call for mean loss and CVaR 99%. Each triple contains the observed difference followed by the 2.5th and 97.5th percentiles of 2,000 paired bootstrap differences. Within each market we reset the generator to seed 17523, sample full paths with replacement using common indices across strategies and recompute each strategy’s own tail on every draw. This estimates a difference of tail averages, not the tail of paired differences.
+
+All 20 intervals are exploratory and marginal, without a multiplicity adjustment. We chose these comparisons after seeing the samples. They measure path sampling uncertainty conditional on the simulator, fitted benchmark and trained networks. They do not include uncertainty from fitting or selecting policies. The registered endpoint remains unchanged.
 
 ### B3 sensitivity
 

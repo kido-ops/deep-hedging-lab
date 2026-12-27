@@ -61,7 +61,16 @@ def check():
     assert set(profiles) == {"merton", "rbergomi", "gbm", "heston"}
     for market, profile in profiles.items():
         scores = profile["scores"]
-        assert set(scores) == {"ww", "wide", "special"}
+        refs = {"ww", "projection"} if market == "merton" else {"ww"}
+        assert set(scores) == refs | {"wide", "special"}
+        assert set(profile["intervals"]) == refs
+        for base, comparisons in profile["intervals"].items():
+            assert set(comparisons) == {"wide", "special"}
+            for key, metrics in comparisons.items():
+                assert set(metrics) == {"mean", "cvar99"}
+                for metric, (point, lo, hi) in metrics.items():
+                    assert math.isclose(point, scores[base][metric] - scores[key][metric])
+                    assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
         for x in scores.values():
             assert all(math.isfinite(v) for v in x.values())
             assert x["cost"] >= 0 and x["sd"] >= 0
@@ -74,7 +83,8 @@ def check():
         else:
             ref = next(r for r in rows if r["seed"] == profile["seed"])
             assert ref["model"] == market and profile["paths"] == stress["paths_per_case"]
-            assert math.isclose(scores["ww"]["cvar95"], ref["classical"]["ww"]["score"])
+            for base in refs:
+                assert math.isclose(scores[base]["cvar95"], ref["classical"][base]["score"])
             for kind in ("wide","special"):
                 assert math.isclose(scores[kind]["cvar95"], ref[kind])
     c = site["challenge"]

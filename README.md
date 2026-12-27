@@ -109,6 +109,19 @@ The original 2,000-draw interval used 20 dates. Of 20 consecutive batches of tha
 
 **Missing ETF quotes can reverse rankings.** Of all 2,447 entries, 207 required an estimated ETF trading cost at expiry. WW moves from lowest to highest tail loss among the four policies when the assumed liquidation half-spread rises from 25 to 200 bp. The main case uses 100 bp. [Sensitivity table](FOLLOWUP.md#b3-sensitivity)
 
+### Does one expiry drive the result?
+
+The 2,447 BOVA11 entries span only 26 contractual expiries. With the 10% prior spread cap, 1,337 entries span 22 expiries. In the network’s 67 worst trades, the two most frequent expiries account for **23 trades (34.3%)** at the day-five target and **38 (56.7%)** at expiry. These percentages count trades, not the amount lost.
+
+We removed all entries for one expiry at a time and reranked losses for each hedge. With quoted spreads and the 10% cap, each classical rule had lower CVaR than the network in all 22 day-five reruns. At expiry each comparison changed sign across omissions.
+
+| Exit | Delta | IV delta | WW |
+|---|---:|---:|---:|
+| Day 5 target · classical CVaR lower | 22/22 | 22/22 | 22/22 |
+| At expiry · classical CVaR lower | 16/22 | 1/22 | 1/22 |
+
+These overlapping reruns measure sensitivity to individual expiries. The counts do not estimate win probabilities or statistical significance. [Ranges and method](FOLLOWUP.md#expiry-concentration) · [Tour](https://deep-hedging-lab.vercel.app/tour.html#liquidity) → View → Expiry check
+
 ## Does specialization travel?
 
 **Exploratory.** We compared five fits per group using equal training budgets and 50,000 new paths per market. Each band here adjusts around Black–Scholes delta. The separate projection rule above uses the jump law. Values are average loss in the worst 5% in dollars per call.

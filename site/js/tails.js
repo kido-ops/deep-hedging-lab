@@ -125,6 +125,7 @@ export function renderLiquidity(host, b) {
       <option value="30">Up to 30%</option><option value="20">Up to 20%</option><option value="10">Up to 10%</option></select></label>
     <label>Exit <select data-exit><option value="">Day 5 target</option><option value="expiry_">Expiry</option></select></label>
     <label>View <select data-breakdown>
+      <option value="omit">Expiry check</option>
       <optgroup label="Intervals by block length">
       ${[5,10,20,40,60].map(n=>`<option value="${n}" ${n===20?"selected":""}>Blocks of ${n} dates</option>`).join("")}
       </optgroup><optgroup data-prices label="Day 5 buyback · 10% cap">
@@ -137,6 +138,10 @@ export function renderLiquidity(host, b) {
     </select></label>
     <div aria-live="polite"></div></div>`;
   const view = host.querySelector("[data-breakdown]");
+  const omitLabel = document.createElement("label");
+  omitLabel.innerHTML = 'Omit expiry <select data-omit></select>';
+  view.parentElement.after(omitLabel);
+  const omit = omitLabel.querySelector("select");
   const cap = host.querySelector("[data-cap]"), exit = host.querySelector("[data-exit]");
   function update() {
     const r = b[exit.value+"liquidity"][cap.value];
@@ -145,6 +150,27 @@ export function renderLiquidity(host, b) {
     if (!r.buyback && prices.contains(view.selectedOptions[0])) view.value = "20";
     prices.hidden = prices.disabled = !r.buyback;
     const key = view.value;
+    omitLabel.style.display = key === "omit" ? "flex" : "none";
+    if (key === "omit") {
+      const rows = Object.entries(r.expiry_check.rows).sort((a,b) =>
+        b[1].tail_counts.ensemble - a[1].tail_counts.ensemble);
+      if (omit.dataset.sample !== cap.value + exit.value) {
+        omit.dataset.sample = cap.value + exit.value;
+        omit.replaceChildren(...rows.map(([date])=>new Option(date,date)));
+      }
+      const selected = r.expiry_check.rows[omit.value];
+      const top = rows.slice(0,2).reduce((n,[,v])=>n+v.tail_counts.ensemble,0);
+      const gap = (s,k) => signed(s[k] - s.ensemble);
+      host.querySelector("[aria-live]").innerHTML = `
+        <strong>${r.entries.toLocaleString("en-US")} entries · ${rows.length} expiries</strong>
+        <div>Two expiries account for ${top} of the network’s ${r.tail} worst trades (${pc(top/r.tail)}).</div>
+        <table class="omit-table"><caption>CVaR gap vs network · R$ per unit</caption>
+        <thead><tr><th>Rule</th><th>Before</th><th>After</th><th>Lower</th></tr></thead>
+        <tbody>${["delta","iv","ww"].map(k=>`<tr><th scope="row">${names[k]}</th><td>${gap(r.scores,k)}</td><td>${gap(selected.scores,k)}</td><td>${rows.filter(([,v])=>v.scores[k]<v.scores.ensemble).length}/${rows.length}</td></tr>`).join("")}</tbody></table>
+        <small>Removed ${selected.removed} entries, including ${selected.tail_counts.ensemble} in the network’s original tail. Each hedge now averages its worst ${selected.retained_tail} losses.</small>
+        <small>Negative favors the rule. Lower counts omissions where it beat the network. Overlapping samples, quoted spreads.</small>`;
+      return;
+    }
     if (key === "sensitivity") {
       const {extended,batches} = r.midpoint_iv;
       const hits = batches.filter(([lo,hi])=>lo <= 0 && hi >= 0).length;
@@ -178,7 +204,7 @@ export function renderLiquidity(host, b) {
       <tbody>${Object.entries(names).map(([key,name])=>`<tr><th scope="row">${name}</th><td>${fixed(scores[key])}</td><td>${key==="ensemble" ? "Reference" : fmt(intervals[key])}</td></tr>`).join("")}</tbody></table>
       <small>Negative favors the classical hedge. 2,000 paired resamples · ${price ? 20 : key} entry dates per block · unadjusted. ${price ? "Only the option buyback changes. Halfway means between midpoint and ask. Expiry settlements stay fixed." : "Same trades across block lengths."}</small>`;
   }
-  cap.onchange = exit.onchange = view.onchange = update;
+  cap.onchange = exit.onchange = view.onchange = omit.onchange = update;
   update();
 }
 
@@ -204,6 +230,7 @@ export function renderTails(host,data) {
     <div class="tail-layout"><div><p>Screen by the previous closing gap between option ask and bid, divided by their midpoint. This panel uses prior signals and quoted spreads unless you change the buyback price. Its controls are independent of the switches above.</p>
     <p>At the 10% cap with buyback at the ask, all five block lengths favor the three classical rules at the day-five target. At expiry, every interval for that cap includes zero. Choose a hedge under View to see what made up its worst losses. IV delta uses volatility inferred from option prices.</p>
     <p><strong>What if we buy back below the ask?</strong> Select 10% and Day 5 target, then compare buyback prices under View. At the hypothetical midpoint, the network still has the highest estimated tail loss. Select Midpoint checks. With 40,000 draws, the IV delta interval barely excludes zero for 20 dates and includes zero for 40 dates.</p>
+    <p><strong>Does one expiry drive the result?</strong> Choose Expiry check to remove a contractual expiry across all strikes. Dates are ordered by how often they appear in the network’s worst trades. At the 10% cap, all three rules had lower estimated losses in every day-five omission. At maturity each gap changed sign across omissions.</p>
     <p>These exploratory groups overlap. Different contracts qualify at each cutoff. A tight spread yesterday does not guarantee a trade today.</p></div><div data-liquidity></div></div></details>
     <details><summary>What changes when we specialize the training?</summary>
     <p>Five networks and five four-parameter bands around Black–Scholes delta trained under each recipe. Each fit used 600 updates. We traded the mean positions within each group. Each row uses 50,000 fresh paths. Lower dollar loss is better.</p>

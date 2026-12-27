@@ -126,7 +126,25 @@ def buyback_grid(dates, losses, exit_half, baseline):
     return result
 
 
-def liquidity_panel(prior, dates, losses, full, components, exit_half=None):
+def expiry_diagnostics(expiries, strikes, losses):
+    """Group by contractual maturity even when the actual exit was earlier."""
+    count = math.ceil(0.05 * len(expiries))
+    tails = {k: expiries[np.argsort(-x)[:count]] for k, x in losses.items()}
+    rows = {}
+    for date in np.unique(expiries):
+        keep = expiries != date
+        remaining = int(keep.sum())
+        scores = {k: es(x[keep]) for k, x in losses.items()}
+        rows[str(date)] = {
+            "removed": len(expiries) - remaining,
+            "tail_counts": {k: int((dates == date).sum()) for k, dates in tails.items()},
+            "retained_tail": math.ceil(0.05 * remaining),
+            "scores": scores,
+        }
+    return {"strike_expiry_pairs": len(set(zip(expiries, strikes))), "rows": rows}
+
+
+def liquidity_panel(prior, dates, losses, full, components, exit_half=None, *, contracts=None):
     """Filter only by previous-close option quotes, keeping realized exits intact."""
     bid, ask = np.asarray(prior).T
     panel = {}
@@ -153,6 +171,11 @@ def liquidity_panel(prior, dates, losses, full, components, exit_half=None):
             "scores": {k: es(v) for k, v in subset.items()},
             "intervals": blocks["20"],
         }
+        if contracts is not None:
+            expiries, strikes = contracts
+            panel[str(cap or "all")]["expiry_check"] = expiry_diagnostics(
+                expiries[mask], strikes[mask], subset
+            )
         if exit_half is not None and cap == 10:
             group = panel["10"]
             group["buyback"] = buyback_grid(dates[mask], subset, exit_half[mask], group)
@@ -397,6 +420,7 @@ def run(folder):
                     out[prefix + "liquidity"] = liquidity_panel(
                         option[:, 0, :], dates, losses, blocks, components,
                         exit_half if name == "five" else None,
+                        contracts=(np.asarray(days)[j + end], k),
                     )
                     out[prefix + "blocks"] = blocks
                     out[prefix + "paired_vs_ensemble"] = blocks["20"]

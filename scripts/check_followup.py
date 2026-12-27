@@ -57,6 +57,17 @@ def check():
             n, dates = group["entries"], group["dates"]
             assert group["tail"] == math.ceil(0.05 * n)
             assert n == b["liquidity"][cap]["entries"]
+            diag = group["expiry_check"]
+            omissions = diag["rows"]
+            assert 1 < len(omissions) <= diag["strike_expiry_pairs"] <= n
+            assert sum(row["removed"] for row in omissions.values()) == n
+            for key in group["scores"]:
+                assert sum(row["tail_counts"][key] for row in omissions.values()) == group["tail"]
+            for date, row in omissions.items():
+                assert row["removed"] == b["liquidity"][cap]["expiry_check"]["rows"][date]["removed"]
+                assert row["retained_tail"] == math.ceil(0.05 * (n - row["removed"]))
+                assert row["scores"].keys() == group["scores"].keys()
+                assert all(math.isfinite(v) for v in row["scores"].values())
             assert set(group["intervals"]) == {"delta", "iv", "ww"}
             assert group["blocks"]["20"] == group["intervals"]
             assert set(group["blocks"]) == {"5", "10", "20", "40", "60"}

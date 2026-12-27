@@ -343,3 +343,19 @@ def test_paired_date_draws_preserve_constant_loss_gap():
     draws = date_draws(np.repeat(np.arange(60), 2), {"iv": x - 1, "ensemble": x},
                        20, 50, np.random.default_rng(820030))
     assert np.allclose(draws["iv"], -1)
+
+
+def test_expiry_diagnostics_removes_all_strikes_and_reranks_each_hedge():
+    from b3_options import expiry_diagnostics
+
+    dates = np.array(["A", "A"] + ["B"] * 19)
+    strikes = np.array([99, 100] + [100] * 19)
+    x = np.arange(21.0)
+    result = expiry_diagnostics(dates, strikes, {"ensemble": -x, "delta": x})
+    assert result["strike_expiry_pairs"] == 3
+    a, b = result["rows"].values()
+    assert a["tail_counts"] == {"ensemble": 2, "delta": 0}
+    assert b["tail_counts"] == {"ensemble": 0, "delta": 2}
+    assert a["removed"] == 2 and a["retained_tail"] == 1
+    assert a["scores"] == {"ensemble": -2, "delta": 20}
+    assert b["scores"] == {"ensemble": 0, "delta": 1}

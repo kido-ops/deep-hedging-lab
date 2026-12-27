@@ -411,3 +411,5 @@ details.q > summary:hover h2 { color: var(--accent); }
 .liquidity caption { margin:6px 0; }
 .liquidity .tail-parts th:first-child { width:70%; text-align:left; }
 .liquidity .tail-parts tr:last-child { border-top:1px solid var(--ink); }
+.liquidity .omit-table th:nth-child(2) { width:26%; }
+.liquidity .omit-table td { text-align:right; }

@@ -290,6 +290,32 @@ The 20-date upper endpoint is close to zero. Five of the 20 consecutive 2,000-dr
 
 [Replay code](scripts/b3_options.py) uses one NumPy generator seeded at 820030. It draws 40,000 paired samples for 20 dates, then 5,000 each for 5, 10, 40 and 60 dates in that order, then 35,000 more for each of those four in the same order. Each draw keeps strikes together and reranks both tails. The first 2,000 draws reproduce the original 20-date IV interval. [Full precision](results/traded.json) is under `liquidity.10.midpoint_iv`. Run `PYTHONPATH=src:scripts .venv/bin/python scripts/b3_options.py "$INPUTS"` with the [inputs below](#reproduction) to regenerate the B3 file.
 
+### Expiry concentration
+
+The unit of omission is the contractual expiry date, even for trades repurchased early. Use the prior signal and quoted-spread replay, including delayed exits and the original ETF liquidation assumptions. The midpoint scenarios stay separate. For each screen count distinct strike–expiry pairs across all entries. Repeated entries in a pair share the same expiry.
+
+| Prior spread cap | Entries | Strike–expiry pairs | Expiries |
+|---|---:|---:|---:|
+| All | 2,447 | 326 | 26 |
+| 30% | 2,179 | 313 | 23 |
+| 20% | 1,948 | 304 | 23 |
+| 10% | 1,337 | 275 | 22 |
+
+For each policy, first count expiry dates among its own worst 5% before any omission. At the 10% cap the network’s 67 worst trades span 17 expiries at the five-session target and 13 at maturity. The two largest counts are 16 (2025-04-17) and 7 (2025-12-19) for the short exit and 20 (2025-03-21) and 18 (2024-07-19) at maturity.
+
+Then remove every strike and entry for a single expiry from the entire screened sample. Keep policies frozen and recompute the mean of the worst ceil(0.05 × remaining entries) losses separately per policy. Restore the sample before each omission. Below, negative differences favor the classical method. Ranges are extrema across omissions in BRL per ETF unit, not confidence intervals.
+
+| Exit · 10% cap | Rule | Original difference | Minimum | Maximum | Negative |
+|---|---|---:|---:|---:|---:|
+| Day 5 target | Delta | −0.285 | −0.305 | −0.189 | 22/22 |
+| Day 5 target | IV delta | −0.325 | −0.348 | −0.224 | 22/22 |
+| Day 5 target | WW | −0.106 | −0.121 | −0.088 | 22/22 |
+| Expiry | Delta | −0.004 | −0.103 | +0.047 | 16/22 |
+| Expiry | IV delta | +0.133 | −0.151 | +0.181 | 1/22 |
+| Expiry | WW | +0.139 | −0.161 | +0.200 | 1/22 |
+
+The samples overlap heavily. This exploratory check does not address dependence across expiries or provide independent replications. [Aggregate results](results/traded.json) under `liquidity` and `expiry_liquidity` → cap → `expiry_check.rows` store original tail counts and recomputed scores for each omitted date. The [B3 replay](scripts/b3_options.py) generates both.
+
 ### Computation and uncertainty
 
 One local CPU thread, Apple Silicon, 512 simulated paths × 30 steps. Median milliseconds per batch after warmup (seven repeats, three for projection). Delta 1.86, WW 4.54, one network 4.41, five 22.01, twenty 96.46. Building the projection grid and looking up targets took 1,367.81 ms. Applying the adaptive band to prepared targets took 0.47 ms. A cached grid changes the comparison. This measures batch computation only. [Machine record](results/timing.json)

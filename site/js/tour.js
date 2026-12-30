@@ -231,7 +231,7 @@ const SLIDES = [
   {
     id: "portfolio", chap: "Portfolio desk", title: "Why buy and sell the same shares?",
     body: () => `<p>One option needs 30 shares bought and another needs 20 sold. Combine the orders and buy just 10. That’s net delta.</p><p>The linear rule scales that number and adds an offset. Joint net averages 20 networks. Try Heston. Tick the box to keep volatility tied to the strike and see how the comparison changes.</p>`,
-    take: () => "With half the trading budget, the network won 29 of 36 tests against a rule that scales the hedge. Let that rule skip small trades and the network won only 5. In the desk, compare six training runs and change how much Brazilian history each rule sees. The historical gaps remain uncertain.",
+    take: () => "At half the trading budget, the rule chose to skip small trades in 27 of 36 cases. In nine it chose zero width and followed scaled delta. It reduced severe losses in 31 cases, but also spent less in only seven. On fresh paths those counts were 30 and eight.",
     visual: "portfolio",
   },
   {

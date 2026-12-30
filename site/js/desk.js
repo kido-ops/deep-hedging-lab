@@ -91,14 +91,32 @@ function portfolio(data){
     `<p>Delta minus generalist: R$ ${f(h.Delta.gap[0])}. The 95% interval (${interval(h.Delta.gap)}) includes zero. The advantage remains uncertain.</p>`);
   {
   const level=val("cap-level"), cap=data.caps[m][name][val("scale-sign")][level];
-  const rows=Object.values(data.caps).flatMap(books=>Object.values(books).flatMap(signs=>Object.values(signs).map(x=>x[level])));
+  const cases=group=>Object.values(group).flatMap(books=>Object.values(books).flatMap(signs=>Object.values(signs).map(x=>x[level])));
+  const rows=cases(data.caps), fresh=cases(data.retest.markets);
   const wins=k=>rows.filter(r=>r[k][0]>0).length;
   html("caps",`<p>At ${level}%, the network won ${wins("gap")}/36 against scaled delta and ${wins("bandGap")}/36 against the band search.</p>
-    <p>${m} · ${name} · ${val("scale-sign")} · limit $${cap.cap.toFixed(3)} · selected band half-width up to ${cap.Band.width} shares.</p>`+
+    <p>${m} · ${name} · ${val("scale-sign")} · limit $${cap.cap.toFixed(3)} · ${cap.Band.width ? "maximum half-width "+cap.Band.width+" shares" : "width zero, scaled delta only"}.</p>`+
     table(["Policy","Size ×","Cost","CVaR"],["Delta","Band","General"].map(k=>{
       const r=cap[k];return [k,f(r.a),r.cost.toFixed(3)+(r.cost>cap.cap?"*":""),f(r.risk)];
     }))+table(["Rule vs net","Gap","95% interval"],[["Scaled delta",signed(cap.gap[0]),interval(cap.gap)],["Band search",signed(cap.bandGap[0]),interval(cap.bandGap)]])+
     '<p class="hint">Positive favors the network. Each paired interval uses 1,000 draws with policies fixed. Cases share paths within markets. No multiple-testing adjustment.</p>');
+  const gap=r=>r.Band.risk-r.General.risk;
+  const positive=rows.filter(r=>r.Band.width>0);
+  const split=group=>{
+    const rule=group.filter(r=>gap(r)<0 && r.Band.cost<r.General.cost).length;
+    const net=group.filter(r=>gap(r)>0 && r.Band.cost>r.General.cost).length;
+    const trade=group.filter(r=>gap(r)*(r.Band.cost-r.General.cost)<0).length;
+    return [rule,net,trade];
+  };
+  const again=data.retest.markets[m][name][val("scale-sign")][level];
+  const detail=(label,r)=>[label,gap(r).toFixed(4),(r.Band.cost-r.General.cost).toFixed(4)];
+  const flips=Object.entries(data.caps).flatMap(([market,books])=>
+    Object.entries(books).flatMap(([book,signs])=>Object.entries(signs).map(([sign,v])=>
+      gap(v[level])*gap(data.retest.markets[market][book][sign][level])<0))).filter(Boolean).length;
+  html("pareto",`<p>At ${level}%, the rule selected a positive width in ${positive.length}/36 cases and zero in ${rows.length-positive.length}. Of its ${rows.filter(r=>gap(r)<0).length} original CVaR wins, ${positive.filter(r=>gap(r)<0).length} used a positive width.</p>`+
+    table(["Both lower","Rule","Net","Trade-off"],[["Original",...split(rows)],["Retest",...split(fresh)]])+
+    `<p>The rule had lower CVaR in ${fresh.filter(r=>gap(r)<0).length}/36 retests. The winner changed in ${flips} cases at this limit.</p><p>${m} · ${name} · ${val("scale-sign")}<br>Rule minus network in USD. Negative favors the rule.</p>`+
+    table(["Sample","CVaR gap","Cost gap"],[detail("Original",cap),detail("Retest",again)]));
   const run=data.repeat[m][name];
   html("repeat",`<p>${m} · ${name} · standard. Ordinary delta minus generalist in USD, one gap per group: ${run.gaps.map(x=>signed(x)).join(", ")}.</p>`+
     table(["Resample","Mean gap","95% interval"],[["Paths",signed(run.paths[0]),interval(run.paths)],["Both",signed(run.joint[0]),interval(run.joint)]]));
@@ -202,9 +220,9 @@ function start(data){
   refresh();
   el("loading").hidden=true;
   el("desk").hidden=false;
-  if(location.hash==="#history")el("history").scrollIntoView();
+  if(["#history","#budgets"].includes(location.hash))el(location.hash.slice(1)).scrollIntoView();
 }
-const files=["desk","transfer_books","ablation","effects","scaled","desk_history","pipeline","budget","retrain"];
+const files=["desk","transfer_books","ablation","effects","scaled","desk_history","pipeline","budget","retrain","retest"];
 Promise.all(files.map(key=>fetch("data/"+key+".json").then(r=>r.json())))
-  .then(([data,transferStudy,ablation,effects,scaled,history,pipeline,caps,repeat])=>start({...data,transferStudy,ablation,effects,scaled,history,pipeline,caps,repeat}))
+  .then(([data,transferStudy,ablation,effects,scaled,history,pipeline,caps,repeat,retest])=>start({...data,transferStudy,ablation,effects,scaled,history,pipeline,caps,repeat,retest}))
   .catch(e=>{el("loading").textContent="Could not load the study. "+e.message;});

@@ -69,12 +69,16 @@
 <label>Position direction<select id="scale-sign"><option value="standard">Standard</option><option value="inverse">Reversed</option></select></label>
 <div id="scaled" aria-live="polite"></div>
 <p class="hint">Change the market and book above. Each direction uses the same 20,000 test paths per market, separate from the transfer panel. Depth 40, sticky moneyness. USD per portfolio. <a href="data/scaled.json">Results</a></p>
-<h3>What if both have the same spending limit?</h3>
+<h3 id="budgets">What if both have the same spending limit?</h3>
 <p>A rule can trade less by shrinking its hedge or by ignoring small changes. At half of ordinary delta’s average trading cost, the network beat scaled delta in 29 of 36 cases. Allowing a no-trade band cut that count to 5.</p>
-<p class="hint">We choose from 31 sizes for each policy. The band also tests 12 widths including zero. The limit applies to average validation cost. Test costs can exceed it.</p>
+<p class="hint">We choose from 31 sizes for each policy. The classical rule also tests 12 widths. Zero means it follows scaled delta without skipping small trades. The limit applies to average validation cost. Test costs can exceed it.</p>
 <label>Validation limit<select id="cap-level"></select></label>
 <div id="caps" aria-live="polite"></div>
 <p class="hint">USD per book. * Test cost exceeded the validation limit. <a href="data/budget.json">All budgets</a></p>
+<h3>Who cut both risk and cost?</h3>
+<p>Each row compares 36 cases. A Pareto win means one policy had lower CVaR and lower mean trading cost. In a trade-off, the safer policy cost more.</p>
+<div id="pareto" aria-live="polite"></div>
+<p class="hint">We froze the network and all selected settings, then drew 20,000 new paths in each of three markets. Cases within a market share paths. The retest checks simulation noise. <a href="data/retest.json">Retest data</a></p>
 <h3>Does another training run change the answer?</h3>
 <div id="repeat"></div>
 <p class="hint">Against ordinary delta, the network won in all six runs for 12 of 18 standard cases, lost all six for five cases and split the Heston calendar. Six independent groups of 20 networks share 4,096 test paths per market. The second interval also resamples the six groups. Both are exploratory. <a href="data/retrain.json">All runs</a></p>

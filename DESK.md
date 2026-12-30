@@ -16,6 +16,7 @@ PYTHONPATH=src .venv/bin/python scripts/desk_transfer.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_ablation.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_scaled.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_budget.py
+PYTHONPATH=src:scripts .venv/bin/python scripts/desk_retest.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_retrain.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_pipeline.py
 .venv/bin/python scripts/serve.py
@@ -204,6 +205,36 @@ For the 322 spreads, 5% corresponds to 16.1 trades. The desk rounds up using [ta
 This exploratory extension reuses the budget test paths after inspecting the scaled-delta results. Intervals are pointwise, conditional on calibration and training, without multiplicity correction. The 108 comparisons share paths and budgets. Tight spending limits alone do not establish a neural advantage.
 
 Both sides can resize here. The earlier one-sided calibration uses different test paths. The change in win counts cannot be attributed solely to the cap.
+
+### Frozen policy retest
+
+[Reproduction script](scripts/desk_retest.py) · [Original selections](site/data/budget.json) · [Retest scores](site/data/retest.json) · [Interactive comparison](https://deep-hedging-lab.vercel.app/desk.html#budgets)
+
+The retest reproduces the post-review audit. Keep the published weights, multipliers, half-widths, cost limits, depth and marking convention fixed. Draw 20,000 fresh paths for each of GBM, Merton and Heston using seeds 362901, 362902 and 362903 respectively. The six books, two signs and three caps share the same market paths. This checks sensitivity to simulated shocks conditional on the original settings. It supplies neither a new training sample nor prospective market evidence. The original paired intervals apply only to the first sample.
+
+| Cap | Network CVaR wins vs scaled delta, original → retest | Network wins vs optional band, original → retest | Winners changed vs optional band | Median rule minus net CVaR in USD, original → retest |
+|---|---:|---:|---:|---:|
+| 50% | 29 → 31 | 5 → 6 | 3 | −2.14 → −2.11 |
+| 75% | 30 → 30 | 22 → 19 | 3 | +0.21 → +0.07 |
+| 100% | 22 → 22 | 19 → 21 | 4 | +0.08 → +0.08 |
+
+Across budgets the network won 46 of 108 risk comparisons against the optional band in each sample. Width zero recovers scaled delta. A positive width permits skipping a trade and can shrink with exposure. Counts describe the selected width parameter.
+
+| Cap | Positive / zero settings | Classical CVaR wins at positive / zero width, original | Same split, retest |
+|---|---:|---:|---:|
+| 50% | 27 / 9 | 26 / 5 | 27 / 3 |
+| 75% | 25 / 11 | 10 / 4 | 13 / 4 |
+| 100% | 9 / 27 | 5 / 12 | 3 / 12 |
+
+#### Pareto comparison
+
+Compare net CVaR and realized mean trading cost on unrounded values. Positive differences (classical minus network) on both measures favor the network, two negative differences favor the classical rule, and opposite signs indicate a trade-off. Neither sample has exact ties. CVaR already includes cost. These counts summarize point estimates without adding costs a second time or testing joint significance.
+
+| Cap | Classical lower on both, original → retest | Network lower on both | Trade-off |
+|---|---:|---:|---:|
+| 50% | 7 → 8 | 4 → 6 | 25 → 22 |
+| 75% | 4 → 5 | 11 → 9 | 21 → 22 |
+| 100% | 1 → 1 | 14 → 16 | 21 → 19 |
 
 ### Repeated training
 

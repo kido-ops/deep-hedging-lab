@@ -521,3 +521,41 @@ def test_budget_constraint():
         },
         2,
     ) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    "level,widths,expected,changes",
+    [
+        ("50", 27, [(31, 26, 7, 4, 25), (30, 27, 8, 6, 22)], 3),
+        ("75", 25, [(14, 10, 4, 11, 21), (17, 13, 5, 9, 22)], 3),
+        ("100", 9, [(17, 5, 1, 14, 21), (15, 3, 1, 16, 19)], 4),
+    ],
+)
+def test_frozen_budget_retest(level, widths, expected, changes):
+    root = Path(__file__).parents[1] / "site/data"
+    original = json.loads((root / "budget.json").read_text())
+    new = json.loads((root / "retest.json").read_text())
+    assert new["paths"] == 20000 and len(set(new["seeds"].values())) == 3
+    keys = [(m, b, s) for m in original for b in original[m] for s in original[m][b]]
+    assert len(keys) == 36
+    width = np.array([original[m][b][s][level]["Band"]["width"] for m, b, s in keys])
+    assert (width > 0).sum() == widths
+    wins = []
+    for group, counts in zip((original, new["markets"]), expected, strict=True):
+        rows = [group[m][b][s][level] for m, b, s in keys]
+        risk, cost = [
+            np.array([r["Band"][k] - r["General"][k] for r in rows])
+            for k in ("risk", "cost")
+        ]
+        wins.append(risk < 0)
+        assert (
+            (risk < 0).sum(),
+            ((width > 0) & (risk < 0)).sum(),
+            ((risk < 0) & (cost < 0)).sum(),
+            ((risk > 0) & (cost > 0)).sum(),
+            (risk * cost < 0).sum(),
+        ) == counts
+        for r in rows:
+            if r.get("Band", {}).get("width") == 0:
+                assert r["Band"]["risk"] == pytest.approx(r["Delta"]["risk"])
+    assert (wins[0] != wins[1]).sum() == changes

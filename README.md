@@ -5,7 +5,7 @@
 **When is a neural hedge worth the trading cost?** We compare average losses in each strategy’s worst 5% of outcomes (CVaR 95%).
 
 - **One option.** On 100,000 fresh Merton paths, 20 networks cut tail loss by **0.66%** versus the registered fixed-band benchmark. An adaptive rule erased the clear lead. [Study](RESEARCH.md)
-- **Portfolios.** At half the usual trading budget, the network beat scaled delta in **29/36** cases. Letting delta skip small trades reduced that to **5/36**. [Budget tests](DESK.md#shared-cost-limits)
+- **Portfolios.** At half the usual trading budget, the network beat scaled delta in **29/36** cases. Against scaled delta with an optional no-trade band, it won **5/36**. The classical rule cut both risk and cost in seven cases. [Budget tests](DESK.md#shared-cost-limits)
 - **Brazilian options.** On 322 spreads the network cut estimated tail loss by **R$3.24** versus delta. The interval includes zero. [Replay](https://deep-hedging-lab.vercel.app/desk.html#history)
 
 ## Can a hedge make losses worse?
@@ -39,7 +39,17 @@ Against delta, the generalist reduced both CVaR and mean trading cost in 12/18 s
 | 75% | 30/36 | 22/36 |
 | 100% | 22/36 | 19/36 |
 
-At 50%, 27 paired intervals favored the band, four favored the network and five included zero. These are exploratory pointwise comparisons on shared paths. [Selection and intervals](DESK.md#shared-cost-limits)
+At 50%, 27 paired intervals favored the classical rule, four favored the network and five included zero. These are exploratory pointwise comparisons on shared paths. [Selection and intervals](DESK.md#shared-cost-limits)
+
+**Who reduced both risk and trading cost?** Each row compares the classical rule with the network on 36 cases. A trade-off means the policy with lower CVaR spent more. Width zero follows scaled delta.
+
+| Limit | Positive / zero widths | Rule lower on both | Network lower on both | Trade-off |
+|---|---:|---:|---:|---:|
+| 50% | 27 / 9 | 7 | 4 | 25 |
+| 75% | 25 / 11 | 4 | 11 | 21 |
+| 100% | 9 / 27 | 1 | 14 | 21 |
+
+At 50%, 26 of the rule’s 31 CVaR wins used a positive width. The other five used zero. We froze every choice and replayed all 108 comparisons on 60,000 new simulated paths. The network again won 46 cases overall, though ten individual winners changed. At 50% the rule cut both risk and cost in eight retests. [Explore both samples](https://deep-hedging-lab.vercel.app/desk.html#budgets) · [Retest design and results](DESK.md#frozen-policy-retest)
 
 **How stable is the ranking?** Against ordinary delta, six independent ensembles of 20 networks consistently won 12 standard cases and consistently lost five. Only the Heston calendar changed winner. [Uncertainty across fits](DESK.md#repeated-training)
 

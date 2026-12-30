@@ -20,7 +20,7 @@
     <div class="hero-text">
       <div class="eyebrow">Research note · interactive</div>
       <h1>Deep Hedging Lab</h1>
-      <p class="lede">When does a neural hedge beat a simple rule? It cut severe losses by <strong>0.66%</strong> in a registered simulation. At the tightest trading budget, a simple band rule beat the network in <strong>31 of 36</strong> portfolio tests. Brazilian options showed no clear winner.</p>
+      <p class="lede">When does a neural hedge beat a simple rule? It cut severe losses by <strong>0.66%</strong> in a registered simulation. At the tightest trading budget, delta with an optional band had lower tail loss in <strong>31 of 36</strong> portfolio tests. Brazilian options showed no clear winner.</p>
       <div class="hero-ctas">
         <a class="btn primary" href="tour.html?quick=1">Six-chapter overview <span aria-hidden="true">→</span></a>
         <a class="btn" href="desk.html">Portfolio desk →</a>
@@ -165,7 +165,7 @@
       <h2>Four options, one hedge</h2>
       <p>When one option calls for buying shares and another calls for selling, how much can we save by combining orders? Net delta combines them. Linear scales that hedge and adds an offset that shrinks with exposure. Joint net averages 20 networks. Does the extra complexity help?</p>
       <p>Delta + vega also trades an option to manage volatility risk. That extra instrument makes it a different comparison.</p>
-      <p>At half the usual delta trading budget, the network won 29 of 36 cases against a scaled hedge. Let the rule skip small trades and the network won only 5. The tests share paths within each market.</p>
+      <p>At half the usual delta budget, the classical rule chose a positive band width in 27 of 36 cases. In the other nine it followed scaled delta. It cut both tail loss and trading cost versus the network in seven cases, then eight on fresh simulations. <a href="desk.html#budgets">Compare risk and cost →</a></p>
       <p>Across six independent training runs against ordinary delta, the network always won in 12 standard cases, always lost in five and split one. The Brazilian replay showed no clear winner across four calibration lengths. <a href="desk.html#history">Explore the replay, equal budgets and six training runs →</a></p>
       <a href="tour.html#portfolio">Walk through the example →</a>
     </div>

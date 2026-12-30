@@ -315,3 +315,102 @@ def test_sign_reversal_execution_cost_and_study_exports():
                 assert t["intervals"]["againstGeneral"]["Net delta"][
                     0
                 ] == pytest.approx(t["risk"]["Net delta"] - t["risk"]["General"])
+
+
+def test_block_cash_and_selection(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    from desk_history import cash_loss, choose
+
+    low = ("A", 15, 100)
+    high = ("B", 15, 103)
+    chain = {low: (1, 1.1, 8), high: (0.5, 0.6, 7)}
+    assert choose(chain, 100, {15: 15}, 0) == (low, high)
+    assert choose({**chain, low: (1, 1.1, 4)}, 100, {15: 15}, 0) is None
+    # Initial credit funds two shares at 101. Sale at 99 costs four over the roundtrip.
+    quotes = [(100, 99, 101)] * 11
+    assert cash_loss([2] * 10, quotes, [1.0] * 11, 202, 202) == pytest.approx((4, 4))
+    quotes[1] = (100, 0, 0)
+    assert cash_loss([2, 4] + [2] * 8, quotes, [1.0] * 11, 202, 202) == pytest.approx(
+        (4, 4)
+    )
+    assert cash_loss([0] * 10, quotes, [1.01] + [1.0] * 10, 100, 101) == pytest.approx(
+        (0, 0)
+    )
+
+
+def test_conditional_bootstrap(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    from desk_inference import contrast, draws
+
+    series = np.arange(1, 101, dtype=float)
+    b = draws({"a": series, "b": series * 0.75}, 12, 35)
+    np.testing.assert_allclose(contrast({"a": 100, "b": 75}, b, "a", "b"), [25] * 3)
+
+
+def test_generalist_and_scaled_exports():
+    root = Path(__file__).parents[1] / "site/data"
+    scaled = json.loads((root / "scaled.json").read_text())
+    for market in MODELS:
+        for row in scaled[market].values():
+            for sample in ("standard", "inverse"):
+                v = row[sample]
+                assert 0.5 <= v["a"] <= 1.5
+                scores = v["scores"]
+                assert v["gap"][0] == pytest.approx(
+                    scores["Scaled"]["risk"] - scores["General"]["risk"]
+                )
+    hist = json.loads((root / "desk_history.json").read_text())
+    assert hist["selected"] == hist["entries"] + hist["missing"]
+    assert hist["tailCount"] == (hist["entries"] + 19) // 20
+    for r in hist["blocks"].values():
+        assert r["Delta"]["gap"][0] == pytest.approx(
+            r["Delta"]["risk"] - r["General"]["risk"]
+        )
+
+
+def test_effect_sizes():
+    root = Path(__file__).parents[1] / "site/data"
+    effects = json.loads((root / "effects.json").read_text())
+    scores = json.loads((root / "ablation.json").read_text())["markets"]
+    for key, (a, b) in effects["pairs"].items():
+        values = [
+            100 * (1 - r[b]["risk"] / r[a]["risk"])
+            for books in scores.values()
+            for r in books.values()
+        ]
+        summary = effects["summary"][key]
+        assert summary["median"][0] == pytest.approx(np.median(values))
+        assert summary["worst"] == pytest.approx(min(values))
+
+
+def test_flex_surface_and_reference(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    from desk_b3 import components
+    from desk_pipeline import reference
+
+    x = np.linspace(-0.2, 0.2, 4001)
+    snapshots = json.loads(
+        (Path(__file__).parents[1] / "site/data/b3_svi.json").read_text()
+    )["snapshots"]
+    for date in snapshots:
+        previous = np.zeros_like(x)
+        for sl in date["slices"]:
+            a = date["alpha"]
+            v, d, dd = (1 - a) * components(sl["params"], x) + a * components(
+                sl["rawParams"], x
+            )
+            assert (v >= previous - 1e-10).all()
+            assert (
+                np.min((1 - x * d / (2 * v)) ** 2 - d * d * (1 / v + 0.25) / 4 + dd / 2)
+                >= -1e-10
+            )
+            previous = v
+    for side in (-1, 1):
+        args = (
+            np.array([90.0, 100.0, 105.0]),
+            100,
+            0.2,
+            np.array([0.2, 0.25, 0.3]),
+            side,
+        )
+        np.testing.assert_allclose(reference(*args), bs(*args), atol=1e-10)

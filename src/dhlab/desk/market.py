@@ -93,7 +93,7 @@ def diagnostics(params):
     }
 
 
-def mark(paths, params, sticky="moneyness", legs=LEGS):
+def mark(paths, params, sticky="moneyness", legs=LEGS, *, pricing=bs):
     """Return price and frozen-IV Greeks for each leg, including the hedge call."""
     if sticky not in ("strike", "moneyness"):
         raise ValueError(sticky)
@@ -106,7 +106,7 @@ def mark(paths, params, sticky="moneyness", legs=LEGS):
             iv = np.sqrt(variance(x, d, params) * 250 / d) * np.clip(
                 1 + (vol - 0.2) * np.exp(-3 * d / 250) / 0.2, 0.5, 2.0
             )
-            out[:, j, i] = bs(s, k, d / 250, iv, side)
+            out[:, j, i] = pricing(s, k, d / 250, iv, side)
     return out
 
 

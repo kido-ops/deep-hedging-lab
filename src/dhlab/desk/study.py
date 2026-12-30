@@ -5,7 +5,7 @@ import torch
 from torch import nn
 
 from .execution import option_fills, realized
-from .market import LEGS, _native, mark, shocks
+from .market import LEGS, _native, bs, mark, shocks
 
 MODELS = ("GBM", "Merton", "Heston")
 LIMIT = 200.0
@@ -14,16 +14,29 @@ WIDTHS = (0, 1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64)
 DEPTHS = (10, 40, 100)
 
 
-def dataset(model, n, seed, p, sticky="moneyness", legs=LEGS):
-    paths = _native.evolve(shocks(n, seed), model, 4)
-    marks = mark(paths, p, sticky, legs)
+def dataset(
+    model,
+    n,
+    seed,
+    p,
+    sticky="moneyness",
+    legs=LEGS,
+    *,
+    evolve=_native.evolve,
+    workers=4,
+    pricing=bs,
+):
+    paths = evolve(shocks(n, seed), model, workers)
+    marks = mark(paths, p, sticky, legs, pricing=pricing)
     book = marks[:, :, :-1] * legs[None, None, :-1, 3, None]
     totals = book.sum(2)
     bumped = []
     for bump in (-0.01, 0.01):
         shifted = paths.copy()
         shifted[:, :, 0] += bump
-        bumped.append(mark(shifted, p, sticky, legs)[:, :, :-1, 0] @ legs[:-1, 3])
+        bumped.append(
+            mark(shifted, p, sticky, legs, pricing=pricing)[:, :, :-1, 0] @ legs[:-1, 3]
+        )
     return {
         "smile": (bumped[1] - bumped[0])[:, :-1] / 0.02,
         "spot": paths[:, :, 0],

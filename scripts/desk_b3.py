@@ -141,6 +141,49 @@ def diagnostics(params):
     return {"butterfly": butterfly, "calendar": calendar}
 
 
+def components(p, x):
+    _, b, r, m, w = p
+    h = np.hypot(x - m, w)
+    return np.stack([svi(x, p), b * (r + (x - m) / h), b * w * w / h**3])
+
+
+def flexible(samples, restricted, raw):
+    """Mix total variances using a common daily weight selected on training data."""
+    if not samples:
+        return 0.0, {}
+    x = np.linspace(-0.20, 0.20, 4001)
+    base = np.stack([components(p, x) for p in restricted])
+    other = np.stack([components(p, x) for p in raw])
+    best = np.inf
+    selected = None
+    for j in range(51):
+        a = j / 50
+        v, dv, dd = np.moveaxis((1 - a) * base + a * other, 1, 0)
+        if np.any(v <= 0) or np.any(np.diff(v, axis=0) < -1e-10):
+            continue
+        g = (1 - x * dv / (2 * v)) ** 2 - dv**2 * (1 / v + 0.25) / 4 + dd / 2
+        if np.min(g) < -1e-10:
+            continue
+        err = sum(
+            np.sum(((1 - a) * svi(z, r) + a * svi(z, u) - y) ** 2)
+            for (z, y), r, u in zip(samples, restricted, raw)
+        )
+        if err < best:
+            best = err
+            selected = (
+                a,
+                {
+                    "minDensityFactor": float(g.min()),
+                    "minCalendarGap": float(np.diff(v, axis=0).min())
+                    if len(v) > 1
+                    else None,
+                },
+            )
+    if selected is None:
+        raise ValueError("no grid-admissible shape")
+    return selected
+
+
 def snapshot(spot, calls, rates, day):
     dates = sorted(spot)
     _, bid, ask = spot[day]
@@ -177,6 +220,7 @@ def snapshot(spot, calls, rates, day):
     samples = [(x[mask], v[mask] ** 2 * days / 252) for days, x, v, mask in groups]
     restricted = joint_fit(samples)
     raw = [fit_slice(x, y) for x, y in samples]
+    alpha, check = flexible(samples, restricted, raw)
     for (days, x, v, train), p, old in zip(groups, restricted, raw):
         t = days / 252
         pred = np.sqrt(svi(x, p) / t)
@@ -191,6 +235,12 @@ def snapshot(spot, calls, rates, day):
                 "hold": int((~train).sum()),
                 "params": p,
                 "rawParams": old,
+                "flex": rmse(
+                    np.sqrt(
+                        ((1 - alpha) * svi(x[~train], p) + alpha * svi(x[~train], old))
+                        / t
+                    )
+                ),
                 "raw": rmse(np.sqrt(svi(x[~train], old) / t)),
                 "linear": rmse(np.interp(x[~train], x[train], v[train])),
                 "lo": x.min(),
@@ -204,6 +254,8 @@ def snapshot(spot, calls, rates, day):
         raise ValueError("shape failure")
     return {
         "date": str(day),
+        "alpha": alpha,
+        "grid": check,
         "rate": r,
         "slices": slices,
         "before": diagnostics(raw),

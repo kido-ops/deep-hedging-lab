@@ -14,6 +14,8 @@ python3.12 -m venv .venv
 PYTHONPATH=src .venv/bin/python scripts/desk_study.py
 PYTHONPATH=src .venv/bin/python scripts/desk_transfer.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_ablation.py
+PYTHONPATH=src:scripts .venv/bin/python scripts/desk_scaled.py
+PYTHONPATH=src:scripts .venv/bin/python scripts/desk_pipeline.py
 .venv/bin/python scripts/serve.py
 ```
 
@@ -90,6 +92,47 @@ Average positions across fits before trading. Compare 20,000 test paths per mark
 
 Each market has six books. For mixed training, widening the transition reduced tail loss in 14 of 18 cases but lowered cost in just three. The controls indicate that both changes can help, with different costs. The study does not establish the best threshold or measure training uncertainty.
 
+#### Magnitudes and paired uncertainty
+
+[Effects and scores](site/data/effects.json) · [Resampling code](scripts/desk_inference.py). For each comparison compute 100 × (1 − new CVaR / reference CVaR). A positive number favors the change. Draw 1,000 bootstrap samples of whole paths with replacement and recompute each tail. Within each market the same indices apply to all books and training choices, with independent streams across markets (126000–126002). Each draw also recomputes the median of 18 percentage reductions. Percentiles 2.5 and 97.5 are pointwise, conditional on fitted networks and these fixed books. They omit retraining, model selection and uncertainty about other markets. Worst cases are selected descriptively.
+
+| Change | Median reduction [95% interval] | Worst reduction | Market and book |
+|---|---:|---:|---|
+| Vary books, narrow | 16.86% [15.91, 17.83] | −10.38% | Heston, double size |
+| Vary books, broad | 12.88% [12.03, 13.63] | −11.33% | GBM, short straddle |
+| Widen ramp, single | 5.00% [4.76, 5.40] | −1.03% | GBM, double size |
+| Widen ramp, mixed | 2.13% [1.78, 2.35] | −5.13% | Merton, butterfly |
+
+### Per-book delta
+
+[Calibration script](scripts/desk_scaled.py) · [All 36 scores, multipliers and intervals](site/data/scaled.json). This reproduces the exploratory audit on seeds 97000–97002 (5,000 validation paths) and 98000–98002 (20,000 test paths). For each book, direction and market, minimize validation CVaR over 21 multiples of the net delta from 0.50 to 1.50 by 0.05, breaking ties toward the smaller multiplier. Clip at ±200 shares. Use no intercept, depth 40 and sticky moneyness. Evaluate the selected coefficient and frozen generalist on common test shocks. Both signs now share paths, unlike the earlier transfer comparison. Only the multiplier receives scenario-specific tuning. This comparison asks what a calibrated alternative can achieve if the user can simulate each book before trading.
+
+| Generalist wins against scaled delta | GBM | Merton | Heston | Total |
+|---|---:|---:|---:|---:|
+| Lower CVaR, standard | 1 | 4 | 4 | 9/18 |
+| Lower CVaR, reversed | 1 | 1 | 2 | 4/18 |
+| Lower cost, standard | 6 | 3 | 4 | 13/18 |
+| Lower cost, reversed | 6 | 6 | 5 | 17/18 |
+
+The export includes unadjusted percentile intervals on scaled minus generalist CVaR from 1,000 paired test draws (128000–128002), conditioning on the chosen multiplier and weights. Two of 36 intervals cross zero. Counts use point estimates. These shared-path comparisons are dependent and reuse previously reviewed simulations.
+
+### Historical call spread replay
+
+[Code](scripts/desk_history.py) · [Results and input hashes](site/data/desk_history.json). After [downloading the B3 and Selic inputs](FOLLOWUP.md#reproduction), run `PYTHONPATH=src:scripts .venv/bin/python scripts/desk_history.py "$INPUTS"`. This exploratory 2024–25 test uses the 20 frozen generalists, separate from the registered single-call study. It reuses previously examined dates.
+
+* Screen 455 ETF sessions after a 22-session warm-up and reserving 24 sessions at the end. Pick at most one vertical spread per day from prior-session quotes. Require 10–24 sessions to a common expiry, at least five trades per leg, positive two-sided quotes, relative spread ≤30%, lower strike within 2% of ETF midpoint and width 1–5% of spot. Rank by distance to 15 sessions, then to ATM, then to 3% width, with deterministic contract tie-breaking. Of 325 signals, three lacked entry quotes.
+* Sell 100 lower-strike units at bid and buy 100 higher-strike units at ask. Rebalance fractional ETF shares on sessions 0–9 at the displayed sides. Both strategies use information through the previous close. Normalize spot to 100 at the signal before entry. Use 21-return ETF volatility annualized at 252 and clipped to 5–60% as the volatility state. Estimate each leg’s IV from the midpoint using a European approximation, zero distributions, session time and that day's annualized Selic. Carry the last valid IV or initialize from trailing volatility (121 fallbacks across 6,440 leg decisions). Compute Greeks on normalized prices and discounted strikes. No surface fit enters this test.
+* Accrue signed cash using realized daily Selic. The ETF midpoint falls back to the last trade. Suspend ETF trades on missing quotes, keeping virtual policy targets, and force ETF close at session 10 with a 1% half-spread fallback. There were 100 unavailable ETF quote observations including exits across overlapping windows. Close both calls on opposite sides at session 10 or the first later two-sided session. Remaining options after day 10 have no ETF hedge. At expiry approximate cash settlement using ETF close. Of 322 entries, 37 had delayed exits and 43 reached expiry including scheduled expiries. No queue, fees beyond spreads, stock borrow, early exercise, quote synchronization or guaranteed fills.
+* Report nominal BRL losses per 100-unit spread. Each CVaR averages 17 worst observations. Use a moving-block bootstrap by drawing consecutive eligible session indices, retaining empty dates and matching positions across policies. Each of 2,000 draws concatenates blocks to the calendar length and recomputes both tails. The 322 entries overlap and span only 24 expiries. Pointwise intervals condition on this sample, the execution proxy and training.
+
+| Hedge | CVaR 95% | Mean loss | Mean ETF spread cost |
+|---|---:|---:|---:|
+| None | 423.49 | 36.04 | 0.00 |
+| Delta | 290.22 | 46.22 | 4.64 |
+| Generalist | 287.11 | 45.24 | 4.57 |
+
+Delta minus generalist is R$3.11. The 95% intervals are [−2.57, 8.93], [−3.05, 9.06], [−3.77, 7.17] and [−4.00, 6.08] for blocks of 10, 20, 40 and 60 sessions. Both hedges increased mean loss relative to no hedge while reducing tail loss. The estimated difference between hedges remains uncertain.
+
 ### Matching and execution
 
 [execution.py](src/dhlab/desk/execution.py) uses a symmetric book with D shares at each one-cent level, starting one cent from mid. For the hedge call, depth is D/2 and the first level is three cents from mid, rounded outward to whole cents. Separate gross buys and sells consume their respective sides. The book replenishes at the next date. The vectorized sweep formula sums the same levels as the C++ price-time matcher. Tests compare them for partial, exact and multi-level fills. The C++ API accepts positive quantities, a buy flag, integer price ticks and an immediate-or-cancel flag. A zero price denotes an aggressive market order. It returns order ID, residual size and maker fills. Resting residuals can be canceled.
@@ -129,6 +172,23 @@ On a common grid of 2,001 log strikes from −0.20 to 0.20, including extrapolat
 
 Pooled RMSE weights squared errors by held-out strike count. Restricted SVI beats linear interpolation on 48/117 slices. The shared shape sacrifices accuracy. The repeated dates do not constitute independent tests.
 
+### More flexible volatility fit
+
+For each date blend restricted and raw **total variance** with one shared raw weight from 0 to 1 by 0.02. Choose the feasible weight with lowest training squared variance error. Check positive variance, nonnegative density factor and calendar order at 4,001 points on [−0.20, 0.20] using tolerance 1e−10 on the latter two. Zero weight retains the restricted fallback. These checks do not guarantee behavior between grid points or beyond the tested range. The [snapshot](site/data/b3_svi.json) includes the weight, minimum diagnostics and held-out errors. Weekly pooled RMSE fell from 4.17 to 3.86 volatility points. The blend beat the restricted fit on 74/117 slices and linear interpolation on just 52/117. The repeated holdout is exploratory.
+
 ### Kernel benchmark
 
 [desk_bench.py](scripts/desk_bench.py) uses isolated processes with identical double-precision innovations, one warm-up and seven timed repetitions per model. Only path evolution and output allocation are timed. Peak RSS includes the host runtime and imports. PyTorch uses one CPU thread. C++ splits paths into contiguous ranges on one or four threads. NumPy is the reference. The study aborts on numerical disagreement beyond 1e−11 relative and absolute tolerances. No end-to-end training speedup is inferred.
+
+### End-to-end CPU benchmark
+
+[Script](scripts/desk_pipeline.py) · [Machine, quantiles, stage medians and parity](site/data/pipeline.json). Each backend runs in an isolated process with one PyTorch thread. We time 2,048 four-leg paths × 10 steps per batch including random shocks, simulation, repricing, finite-difference deltas, 20 frozen networks, aggregated trades on the analytical ladder, loss and CVaR. Two warm-ups precede 20 repeated batches per market with identical seeds 135000–135002. NumPy paths and vectorized Greeks using PyTorch’s normal CDF are the reference. Native rows use C++ Greeks and 1/2/4 path workers. We compare every path loss. Peak RSS includes the process and imports. These are local timings, sensitive to machine load. Training, loading weights and disk I/O are excluded.
+
+| Backend | GBM median ms | Merton median ms | Heston median ms | Peak MiB |
+|---|---:|---:|---:|---:|
+| Reference | 67.74 | 75.27 | 74.22 | 308 |
+| C++ ×1 | 72.08 | 73.49 | 73.18 | 300 |
+| C++ ×2 | 71.95 | 74.32 | 72.88 | 290 |
+| C++ ×4 | 71.97 | 74.27 | 73.41 | 293 |
+
+In Merton with four workers the median inference stage alone took 52.29 ms. The kernel advantage did not produce consistent batch speedups. Separately time 20,000 aggressive two-fill submissions after 1,000 warm-ups via the Python binding. Median 0.417 µs and P99 0.500 µs. A repeat of 100,000 cycles counting both replenishments and the aggressive order yielded 4.16 million messages/s. The synthetic book empties each cycle and excludes network, exchange and queue delays.

@@ -27,7 +27,13 @@
 | Merton | 6/6 | 6/6 | 4/6 | 5/6 |
 | Heston | 5/6 | 6/6 | 4/6 | 6/6 |
 
-Against delta, the generalist reduced both CVaR and mean trading cost in 12/18 standard and 10/18 reversed comparisons. Reversal flips every option position and uses different test paths. These exploratory comparisons share paths within each market. In a separate [80-fit controlled experiment](DESK.md#matched-training-study), varied training reduced tail loss in 15/18 comparisons at each of two exposure settings.
+Against delta, the generalist reduced both CVaR and mean trading cost in 12/18 standard and 10/18 reversed comparisons. Reversal flips every option position and uses different test paths. These exploratory comparisons share paths within each market. In a separate [80-fit controlled experiment](DESK.md#matched-training-study), varied training reduced tail loss in 15/18 comparisons at both exposure settings. Median reductions were 16.86% and 12.88%. The worst case increased loss by 11.33%.
+
+**What if each book gets its own calibration?** On separate simulations, a single multiplier chosen on validation paths beat the frozen generalist on CVaR in **23/36** comparisons. The network had lower mean trading costs in **30/36**. Only the multiplier was tuned per market, book and direction. [Results and paired intervals](DESK.md#per-book-delta)
+
+## Historical transfer to BOVA11 call spreads
+
+The frozen generalist scored R$287.11 versus R$290.22 for delta and R$423.49 without a hedge on 322 overlapping spreads. The estimated reduction versus delta was **R$3.11 per spread**, with a 95% interval of **−R$3.05 to +R$9.06** using 20-session blocks. Only 17 losses form each tail. All four block lengths leave the direction uncertain. This exploratory replay uses prior-session signals and closing quotes, with 37 delayed option exits. [Assumptions](DESK.md#historical-call-spread-replay) · [Interactive replay](https://deep-hedging-lab.vercel.app/desk.html#history)
 
 ## Does the volatility assumption matter?
 
@@ -43,7 +49,7 @@ The Heston advantage disappears when the smile stays at strike. The desk compare
 
 ## Brazilian volatility curves
 
-On 105 weekly BOVA11 dates in 2024–25, 93 had eligible curves. Independent SVI fits failed convexity checks on 54 of 117 curves and calendar checks on 22 of 24 adjacent pairs. The constrained fit passed both checks at a cost. Its error on 476 reserved strikes was **4.17 volatility points** with weighted isotonic regression, versus 2.51 for raw SVI, 2.67 for linear interpolation and 4.83 for flat volatility. This separate check measures same-day interpolation. The desk still uses synthetic quotes. [Calibration](DESK.md#empirical-volatility-check)
+On 105 weekly BOVA11 dates in 2024–25, 93 had eligible curves. Independent SVI fits failed convexity checks on 54 of 117 curves and calendar checks on 22 of 24 adjacent pairs. The constrained fit passed both checks at a cost. Its error on 476 reserved strikes was **4.17 volatility points** with weighted isotonic regression, versus 3.86 for a more flexible blend, 2.51 for raw SVI, 2.67 for linear interpolation and 4.83 for flat volatility. The blend passes finite grid checks only. This separate check measures same-day interpolation. The desk still uses synthetic quotes. [Calibration](DESK.md#empirical-volatility-check)
 
 ## How the portfolio desk works
 
@@ -56,6 +62,8 @@ flowchart LR
   E --> F["JSON → interactive desk"]
   G["B3 quotes + Selic"] --> H["Separate SVI check"]
   H --> F
+  G --> I["Frozen generalist vs delta"]
+  I --> F
 ```
 
 ## Reproduce
@@ -70,7 +78,7 @@ python3.12 -m venv .venv
 .venv/bin/python scripts/serve.py
 ```
 
-Open [localhost:5217](http://localhost:5217). The static site reads committed snapshots. C++ handles path simulation, pricing and order matching. Python and PyTorch run the research pipelines.
+Open [localhost:5217](http://localhost:5217). The static site reads committed snapshots. C++ handles path simulation, pricing and order matching. Python and PyTorch run the research pipelines. The [end-to-end benchmark](DESK.md#end-to-end-cpu-benchmark) found no consistent batch speedup from C++ across markets. Network inference took most of the time.
 
 - [Full research report, results, limitations and references](RESEARCH.md)
 - [Original study and reproduction commands](RESEARCH.md#reproduce)

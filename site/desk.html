@@ -63,10 +63,31 @@
 </div>
 <div class="pair">
 <section class="card">
+<div class="eyebrow">Per-book calibration · separate simulation</div>
+<h2>Can one number beat 20 networks?</h2>
+<p>Scale net delta by a multiplier chosen on 5,000 validation paths for each book and market. The generalist uses frozen weights. It had lower tail loss in 13 of 36 tests and lower trading cost in 30.</p>
+<label>Position direction<select id="scale-sign"><option value="standard">Standard</option><option value="inverse">Reversed</option></select></label>
+<div id="scaled" aria-live="polite"></div>
+<p class="hint">Change the market and book above. Each direction uses the same 20,000 test paths per market, separate from the transfer panel. Depth 40, sticky moneyness. USD per portfolio. <a href="data/scaled.json">Results</a></p>
+</section>
+<section class="card research" id="history">
+<div class="eyebrow">B3 · 2024–25 · historical replay</div>
+<h2>Did the generalist help on BOVA11?</h2>
+<p>We sold 100 calls near the ETF price and bought 100 at a higher strike. The frozen generalist and delta used prior-session signals. Closing quotes approximate trades.</p>
+<label>Resampling block<select id="history-block"></select></label>
+<div id="replay" aria-live="polite"></div>
+<p class="hint">BRL per spread. ETF cost is the mean half-spread expense on share trades. All losses include financing and option spreads. The 322 overlapping entries cover 24 expiries. Just 17 losses form each tail. The ETF hedge closes after ten sessions. Option exits were delayed in 37 cases. <a href="data/desk_history.json">Replay data</a></p>
+</section>
+</div>
+<div class="pair">
+<section class="card">
 <div class="eyebrow">Controlled experiment · 80 fits</div>
 <h2>Which change helped?</h2>
 <p>We changed the training books and how fast the hedge adjustment fades as exposure approaches zero. Each row uses the same simulation budget. All four ensembles share the same test paths. Varied training lowered tail loss in 15 of 18 comparisons at each exposure setting.</p>
 <div id="ablation"></div><p id="ab-context" class="hint"></p>
+<label>Compare training choices<select id="effect"><option value="mixNarrow">Vary books · narrow ramp</option><option value="mixBroad">Vary books · broad ramp</option><option value="rampSingle">Widen ramp · single book</option><option value="rampMixed">Widen ramp · mixed books</option></select></label>
+<div id="effects" aria-live="polite"></div>
+<p class="hint">Positive means lower CVaR. Paired 95% intervals resample paths with fitted networks fixed. Worst case is the smallest estimated reduction. <a href="data/effects.json">All intervals</a></p>
 <p class="hint">Single repeats the original portfolio. Mixed varies the positions. Both include the same empty control. A broad ramp reduces adjustments over a wider range of exposures. <a href="data/ablation.json">All results</a></p>
 </section>
 <section class="card">
@@ -100,10 +121,10 @@
 <section class="card">
 <div class="eyebrow">B3 · BOVA11 calls</div>
 <h2>Does a smile fit real quotes?</h2>
-<p>Across 105 weekly dates, 93 had enough data. On 476 held-out strikes the constrained curve had higher error than linear interpolation. The original fits violated convexity on 54 of 117 curves and calendar order on 22 of 24 expiry pairs. The restricted fits passed both checks. Weighted isotonic regression orders the expiry levels and reduced pooled error from 4.19 to 4.17 points.</p>
+<p>Across 105 weekly dates, 93 had enough data. On 476 held-out strikes the constrained curve had higher error than linear interpolation. The original fits violated convexity on 54 of 117 curves and calendar order on 22 of 24 expiry pairs. The restricted fits passed both checks. A more flexible blend scored 3.86 points, still above linear interpolation. Weighted isotonic regression orders the expiry levels and reduced pooled error from 4.19 to 4.17 points.</p>
 <div id="pooled"></div><label>Trading date<select id="b3date"></select></label>
 <div id="b3results"></div>
-<p class="hint">Root mean squared error in volatility points. Lower is better. Raw fits each expiry separately. Restricted shares a shape across expiries. Linear interpolates between strikes. Flat uses mean volatility. Closing bid and ask midpoints, flat Selic and zero distributions assumed. Same-day interpolation only. The simulator above still uses synthetic prices. <a href="data/b3_svi.json">Fitted curves</a></p>
+<p class="hint">Root mean squared error in volatility points. Lower is better. Raw fits each expiry separately. Restricted shares a shape across expiries. Blend mixes raw and restricted variance subject to checks on a finite grid only. Linear interpolates between strikes. Flat uses mean volatility. Closing bid and ask midpoints, flat Selic and zero distributions assumed. Same-day interpolation only. The simulator above still uses synthetic prices. <a href="data/b3_svi.json">Fitted curves</a></p>
 </section>
 <section class="card">
 <div class="eyebrow">Execution limits</div>
@@ -133,7 +154,15 @@
 <p id="machine"></p><div id="memory"></div><p class="hint">Peak process memory includes Python, imports, random inputs and output buffers. Each backend ran in its own process.</p>
 </section>
 </div>
-<footer>Exploratory simulation · Zero rates · 20 original fits and 20 generalists · No live orders or observed fills. Costs cover hedge trades only. The surface and execution assumptions are illustrative. <a href="data/desk.json">Download results</a></footer>
+<section class="card research" id="pipeline-card">
+<div class="eyebrow">07 / End-to-end CPU replay</div>
+<h2>Where does the time go?</h2>
+<p>Generating paths is one step. This test also prices the options, runs 20 networks and scores the hedge on 2,048 paths. Compare milliseconds per batch and peak process memory.</p>
+<div id="pipeline"></div>
+<p id="matcher" class="hint"></p>
+<p class="hint">Two warm-ups and 20 timed batches per market. The reference uses NumPy and PyTorch. C++ handles paths and Greeks in the other rows. Thread counts apply to path evolution only. Weights are already loaded. Training, disk I/O and order matching are outside batch timings. <a href="data/pipeline.json">Timings and parity</a></p>
+</section>
+<footer>Exploratory simulation · Zero rates in synthetic tests · 20 original fits and 20 generalists · No live orders or observed fills. The B3 replay also includes option entry and exit costs. The surface and execution assumptions are illustrative. <a href="data/desk.json">Download results</a></footer>
 </div>
 </main>
 <script src="js/desk.js"></script>

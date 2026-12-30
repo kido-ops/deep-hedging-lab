@@ -79,6 +79,20 @@ function portfolio(data){
   const gaps=["Unhedged","Net delta"].map(k=>[k,signed(vs[k][0]),interval(vs[k])]);
   if(fresh)gaps.push(["Joint net",signed(-ci.General[0]),interval([0,-ci.General[2],-ci.General[1]])]);
   html("book-detail",table(["Policy","CVaR","Mean cost"],Object.entries(book.risk).map(([name,v])=>[name,usd(v),"$"+book.cost[name].toFixed(3)]),selected)+table(["Gap vs "+(fresh?"General":"Joint"),"USD","95% interval"],gaps));
+  const tuned=data.scaled[m][name][val("scale-sign")];
+  html("scaled",`<p>${m} · ${name} · multiplier <b>${f(tuned.a)}</b></p>`+
+    table(["Policy","CVaR","Mean cost"],Object.entries(tuned.scores).map(([k,v])=>[k,usd(v.risk),"$"+v.cost.toFixed(3)]))+
+    `<p>Scaled minus generalist: ${signed(tuned.gap[0])} USD. Paired 95% interval: ${interval(tuned.gap)}. Positive favors the generalist.</p>`);
+  const key=val("effect"), summary=data.effects.summary[key], local=data.effects.markets[m][name][key];
+  html("effects",table(["CVaR reduction","Estimate","95% interval"],[[name,signed(local[0])+"%",interval(local)],["Median of 18",signed(summary.median[0])+"%",interval(summary.median)]])+
+    `<p>Worst case: ${summary.market} · ${summary.book} (${signed(summary.worst)}%).</p>`);
+  const h=data.history.blocks[val("history-block")];
+  html("replay",table(["Policy","CVaR","Mean loss","ETF cost"],Object.entries(h).map(([k,v])=>[k,f(v.risk),f(v.mean),f(v.etfCost)]))+
+    `<p>Delta minus generalist: R$ ${f(h.Delta.gap[0])}. The 95% interval (${interval(h.Delta.gap)}) includes zero. The advantage remains uncertain.</p>`);
+  const pipe=data.pipeline;
+  html("pipeline",`<p>${m} · ${pipe.system} ${pipe.machine}</p>`+table(["Backend","Median","P95","MiB"],Object.entries(pipe.results).map(([label,v])=>[label.replace("cpp","C++ ×"),f(v[m].totalMs["50"]),f(v[m].totalMs["95"]),v.rssMiB.toFixed(0)]))+
+    table(["C++ ×4 stage","Median ms"],["Paths and marking","Network inference","Trading and scoring"].map((k,i)=>[k,f(pipe.results.cpp4[m].stageMedianMs[i])])));
+  html("matcher",`Separate price-time book test with two fills per buy: ${(pipe.matcher.messagesPerSecond/1e6).toFixed(2)} million messages/s including replenishment. Buy submission median ${pipe.matcher.submitUs["50"].toFixed(3)} µs, P99 ${pipe.matcher.submitUs["99"].toFixed(3)} µs. Local Python binding only, excluding network latency.`);
   const order=row.test["Delta + vega"];
   html("blocked",table(["Test paths","Count"],[["Incomplete sale at least once",order.partial],["Inventory at close",order.residual]]));
   const saving=1-row.test["Net delta"].cost/row.test.Separate.cost;
@@ -111,8 +125,8 @@ function book(data){
 }
 function historical({snapshots}){
   const weekly=snapshots.filter(s=>s.weekly).flatMap(s=>s.slices);
-  const columns=["raw","rmse","linear","flat"];
-  const headers=["Raw","Restricted","Linear","Flat"];
+  const columns=["raw","rmse","flex","linear","flat"];
+  const headers=["Raw","Restr.","Blend","Linear","Flat"];
   const total=weekly.reduce((n,s)=>n+s.hold,0);
   html("pooled",table(headers,[columns.map(k=>f(Math.sqrt(weekly.reduce((n,s)=>n+s.hold*s[k]**2,0)/total)))]));
   options("b3date",snapshots.map(s=>s.date),"2025-03-31");
@@ -134,6 +148,7 @@ function start(data){
   };
   el("exposure").oninput=ramps;
   ramps();
+  options("history-block",[10,20,40,60],20," sessions");
   options("book-name",Object.keys(data.books),"Calendar");
   fetch("data/b3_svi.json").then(r=>r.json()).then(historical).catch(()=>html("b3results","B3 results unavailable."));
   options("budget",Object.keys(data.cases["Merton-moneyness"]["40"].choices).map(Number).sort((a,b)=>a-b),2," USD");
@@ -161,5 +176,9 @@ function start(data){
   refresh();
   el("loading").hidden=true;
   el("desk").hidden=false;
+  if(location.hash==="#history")el("history").scrollIntoView();
 }
-Promise.all(["desk","transfer_books","ablation"].map(key=>fetch("data/"+key+".json").then(r=>r.json()))).then(([data,transferStudy,ablation])=>start({...data,transferStudy,ablation})).catch(e=>{el("loading").textContent="Could not load the study. "+e.message;});
+const files=["desk","transfer_books","ablation","effects","scaled","desk_history","pipeline"];
+Promise.all(files.map(key=>fetch("data/"+key+".json").then(r=>r.json())))
+  .then(([data,transferStudy,ablation,effects,scaled,history,pipeline])=>start({...data,transferStudy,ablation,effects,scaled,history,pipeline}))
+  .catch(e=>{el("loading").textContent="Could not load the study. "+e.message;});

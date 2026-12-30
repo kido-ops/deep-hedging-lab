@@ -230,8 +230,8 @@ const SLIDES = [
   },
   {
     id: "portfolio", chap: "Portfolio desk", title: "Why buy and sell the same shares?",
-    body: () => `<p>One option needs 30 shares bought and another needs 20 sold. Combine the orders and buy just 10. That’s net delta.</p><p>The linear rule scales that number and adds a fixed position. Joint net averages 20 networks. Try Heston. Tick the box to keep volatility tied to the strike and see how the comparison changes.</p>`,
-    take: () => "On six other books, a generalist beat delta on tail risk once in GBM, six times in Merton and five in Heston. Open the desk to reverse the positions and compare costs. Delta + vega also trades an option.",
+    body: () => `<p>One option needs 30 shares bought and another needs 20 sold. Combine the orders and buy just 10. That’s net delta.</p><p>The linear rule scales that number and adds an offset. Joint net averages 20 networks. Try Heston. Tick the box to keep volatility tied to the strike and see how the comparison changes.</p>`,
+    take: () => "What if we tune delta for each book? The generalist cost less in 30 of 36 tests but reduced severe losses in only 13. On Brazilian call spreads, its edge over ordinary delta was uncertain. Explore both tests in the desk.",
     visual: "portfolio",
   },
   {

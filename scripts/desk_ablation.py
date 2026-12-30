@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from desk_inference import contrast, draws, interval
 from desk_transfer import training_books
 
 from dhlab.desk.market import LEGS
@@ -30,17 +31,54 @@ def main():
                 fit(p, a, b, design(b, varied), broad=broad) for a, b in source["seeds"]
             ]
             print(key, flush=True)
+    pairs = {
+        "mixNarrow": ("Single narrow", "Mixed narrow"),
+        "mixBroad": ("Single broad", "Mixed broad"),
+        "rampSingle": ("Single narrow", "Single broad"),
+        "rampMixed": ("Mixed narrow", "Mixed broad"),
+    }
+    effects = {"pairs": pairs, "markets": {}}
+    aggregate = {k: [] for k in pairs}
     for i, m in enumerate(MODELS):
+        effects["markets"][m] = {}
         rows = {}
         for name, book in source["books"].items():
             d = dataset(m, 20000, 96000 + i, p, legs=np.vstack([book, LEGS[-1]]))
             rows[name] = {}
+            losses = {}
             for k, nets in models.items():
                 u = predictions(d, nets).mean(0)[:, :, None]
-                stats, _ = evaluate(d, u, None, 40)
+                stats, losses[k] = evaluate(d, u, None, 40)
                 rows[name][k] = {q: stats[q] for q in ("risk", "cost")}
+            boot = draws(losses, 126000 + i)
+            point = {k: v["risk"] for k, v in rows[name].items()}
+            effects["markets"][m][name] = {
+                k: contrast(point, boot, a, b) for k, (a, b) in pairs.items()
+            }
+            for k, (a, b) in pairs.items():
+                aggregate[k].append(
+                    np.r_[
+                        effects["markets"][m][name][k][0], 100 * (1 - boot[b] / boot[a])
+                    ]
+                )
+            print(m, name, flush=True)
         out["markets"][m] = rows
         print(m, flush=True)
+    effects["summary"] = {}
+    for k, mat in aggregate.items():
+        arr = np.stack(mat)
+        med = np.median(arr, axis=0)
+        idx = int(np.argmin(arr[:, 0]))
+        effects["summary"][k] = {
+            "median": interval(med[0], med[1:]),
+            "wins": int((arr[:, 0] > 0).sum()),
+            "worst": float(arr[idx, 0]),
+            "market": MODELS[idx // len(source["books"])],
+            "book": list(source["books"])[idx % len(source["books"])],
+        }
+    (root / "effects.json").write_text(
+        json.dumps(effects, indent=2, allow_nan=False) + "\n"
+    )
     (root / "ablation.json").write_text(
         json.dumps(out, indent=2, allow_nan=False) + "\n"
     )

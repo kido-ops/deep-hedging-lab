@@ -10,9 +10,13 @@
 
 ### Portfolio desk · exploratory extension
 
-[Methods and build instructions](DESK.md) · [Data and fitted weights](site/data/desk.json) · [C++ kernels](native/desk.cpp)
+[Open the desk](https://deep-hedging-lab.vercel.app/desk.html) · [Guided example](https://deep-hedging-lab.vercel.app/tour.html#portfolio) · [Methods and build instructions](DESK.md) · [Data and fitted weights](site/data/desk.json) · [C++ kernels](native/desk.cpp)
 
-Open `/desk.html` on the local server. Explore a four-leg portfolio, a synthetic volatility surface, order execution and a cost-constrained hedge. The desk uses separate simulated paths and its own small neural policy. With a 40-share book depth and a smile tied to moneyness, netting cut mean execution cost by 67–70% versus trading each leg separately. The joint network reduced test CVaR relative to net delta in Merton and Heston but increased it in GBM. These estimates are conditional on one book, one fit and synthetic fills.
+The desk combines four option positions, fits an SVI implied volatility surface to 77 synthetic quotes and simulates fills across order book levels. Compare 16 policies across 18 settings (three markets × two surface conventions × three depths). Choose a cost budget on the validation frontier and inspect the result on separate test paths. Editing positions changes only the instant stress test.
+
+With 40 shares per level and sticky moneyness, combining stock orders in Merton cut mean trading costs from $3.13 to $0.94. Over ten sessions, the average loss in the worst 5% of 20,000 paths fell from $187.93 with net delta to $159.95 with the network. In GBM it **rose** from $49.16 to $71.08. Delta + vega uses an additional option. This exploratory comparison uses one network fit and simulated liquidity.
+
+After installing the development dependencies, run `python scripts/build_desk.py` to compile the C++17 kernels, then `PYTHONPATH=src python scripts/desk_study.py` to regenerate the snapshot. Run `python scripts/serve.py` and open [the local desk](http://localhost:5217/desk.html). The checked-in snapshot also works without a compiler.
 
 <details>
 <summary>Research questions, tools and data sources</summary>

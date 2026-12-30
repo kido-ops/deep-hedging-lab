@@ -1,3 +1,4 @@
+import { portfolio } from "./portfolio.js";
 import { renderLiquidity, tailBars, stressChart, renderClassics, renderRisk } from "./tails.js";
 // Guided tour: one idea per chapter, in plain language, every number read from the study files.
 // Chapters 1-4 tell one continuous story on the same simulated path: you sold an option →
@@ -228,6 +229,12 @@ const SLIDES = [
     visual: "risk",
   },
   {
+    id: "portfolio", chap: "Portfolio desk", title: "Why buy and sell the same shares?",
+    body: () => `<p>Imagine four options. One needs 30 shares bought and another needs 20 sold. Combine the orders and buy just 10. That’s the idea behind net delta.</p><p>Joint net is a network trained to hedge all four together. Switch from Merton (jumps) to GBM (no jumps) and watch which stock hedge loses less in bad outcomes.</p>`,
+    take: () => "Delta + vega also buys or sells an option to offset changes in volatility. Check its trading cost. This separate simulation uses one network fit.",
+    visual: "portfolio",
+  },
+  {
     id: "you", chap: "Your turn", title: "Now try to beat it yourself.",
     body: () => `<p>Try the simulator and trained networks in your browser. The study tables and intervals were computed offline.</p>`,
     visual: "cta",
@@ -253,6 +260,7 @@ function renderCover(dir) {
           <button type="button" class="t-start" id="t-start">Start the tour <span class="arr" aria-hidden="true">→</span></button>
           <a href="${quick ? "tour.html" : "tour.html?quick=1"}">${quick ? "Full tour" : "Six-chapter overview"}</a>
           <a href="index.html">Explore the lab</a>
+          <a href="tour.html#portfolio">Portfolio desk</a>
         </div>
         <p class="t-keys"><kbd>←</kbd><kbd>→</kbd> to move between chapters · <kbd>Esc</kbd> to leave</p>
       </div>
@@ -299,7 +307,7 @@ function drawVisual(S, animate) {
   const vis = $("t-vis");
   if (S.scene) return storyVisual(vis, S, animate && !reduced);
   if (!vis) return;
-  ({ optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, liquidity: el => renderLiquidity(el, follow.b3), transfer: transferVisual, risk: el => renderRisk(el, follow.risk), classics: el => renderClassics(el, follow.stress), stress: el => { el.innerHTML = stressChart(follow.stress); }, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
+  ({ portfolio, optimum: optimumVisual, results: resultsVisual, frontier: frontierVisual, rule: ruleVisual, breaks: breaksVisual, real: realVisual, liquidity: el => renderLiquidity(el, follow.b3), transfer: transferVisual, risk: el => renderRisk(el, follow.risk), classics: el => renderClassics(el, follow.stress), stress: el => { el.innerHTML = stressChart(follow.stress); }, tail: el => { el.innerHTML = `<div>${tailBars(follow,"expiry_lag1_spread",true)}</div>`; }, cta: ctaVisual })[S.visual](vis);
 }
 
 const stacked = () => matchMedia("(max-width: 960px), (max-height: 640px)").matches;

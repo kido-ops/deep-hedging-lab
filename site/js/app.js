@@ -1,3 +1,4 @@
+import { portfolio } from "./portfolio.js";
 import { renderTails } from "./tails.js";
 import { drawChart, legend, niceTicks } from "./charts.js";
 import { drawDensity, densityScale } from "./density.js";
@@ -8,6 +9,8 @@ import { startHero } from "./hero.js";
 import { startPlay } from "./play.js";
 import { startLearned } from "./learned.js";
 import { attachCSV } from "./csv.js";
+
+portfolio(document.getElementById("book-results"));
 
 const $ = (id) => document.getElementById(id);
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();

@@ -159,6 +159,18 @@
   </section>
 
 
+  <section id="portfolio-study">
+    <div>
+      <div class="eyebrow">Portfolio desk · exploratory simulation</div>
+      <h2>Four options, one hedge</h2>
+      <p>When one option calls for buying shares and another calls for selling, how much can we save by combining orders? Compare separate trades with a single stock hedge (net delta) and a network trained on the whole portfolio (joint net).</p>
+      <p>Delta + vega also trades an option to manage volatility risk. That extra instrument makes it a different comparison.</p>
+      <p>Explore the implied volatility surface, see how orders fill and choose a hedge under a cost limit. A C++17 engine generated the simulations offline.</p>
+      <a href="tour.html#portfolio">Walk through the example →</a>
+    </div>
+    <div id="book-results"></div>
+  </section>
+
   <section id="play">
     <h2>Hedge it yourself</h2>
     <p class="section-lede">You have just sold one 30-day at-the-money call for its Black-Scholes price. Each morning you see the stock and choose how many shares to hold until tomorrow, and every share you buy or sell costs you the transaction fee. Hedge too little and a big move hurts; hedge too eagerly and the fees eat you. At expiry your P&amp;L is set against the three hedgers on the very same path.</p>

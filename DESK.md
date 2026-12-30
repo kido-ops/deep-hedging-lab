@@ -51,7 +51,7 @@ At 40 shares per level and sticky moneyness, the following test CVaRs are dollar
 
 | Model | Separate | Net delta | Joint net | Delta + vega |
 |---|---:|---:|---:|---:|
-| GBM | 51.77 | 49.16 | 71.08 | 28.65 |
+| GBM | 51.77 | 49.16 | 71.08 | 28.64 |
 | Merton | 190.26 | 187.93 | 159.95 | 102.76 |
 | Heston | 103.90 | 101.70 | 86.58 | 50.98 |
 

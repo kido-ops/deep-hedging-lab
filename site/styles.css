@@ -413,3 +413,16 @@ details.q > summary:hover h2 { color: var(--accent); }
 .liquidity .tail-parts tr:last-child { border-top:1px solid var(--ink); }
 .liquidity .omit-table th:nth-child(2) { width:26%; }
 .liquidity .omit-table td { text-align:right; }
+
+#portfolio-study {display:grid;grid-template-columns:1fr 1fr;gap:2rem;align-items:center}
+#portfolio-study > * {min-width:0}
+.book-card {width:100%;max-width:34rem;margin:auto;font: .95rem/1.45 var(--font-ui);color:var(--ink);text-align:left}
+.book-card select {width:auto;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px;margin-left:6px}
+.book-card table {width:100%;font-size:clamp(.78rem,3.5vw,.95rem);font-variant-numeric:tabular-nums;border-collapse:collapse}
+.book-card caption,.book-card small {display:table-caption;color:var(--muted);text-align:left;padding:12px 0;font-size:.85rem}
+.book-card small {display:block}
+.book-card :is(th,td) {text-align:right;padding:9px 1px;border-bottom:1px solid var(--line)}
+.book-card th:first-child {text-align:left}
+.book-card i {display:block;height:4px;background:var(--accent);margin:3px 0 0 auto}
+.book-card p {margin:.8rem 0 0}
+@media(max-width:800px){#portfolio-study{grid-template-columns:100%;gap:1rem}}

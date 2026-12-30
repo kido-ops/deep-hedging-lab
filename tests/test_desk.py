@@ -158,9 +158,11 @@ def test_extended_snapshot():
     for books in data["transfer"].values():
         assert set(books) == set(data["books"]) and len(books) == 6
     b3 = json.loads((root / "b3_svi.json").read_text())
-    assert len(b3["snapshots"]) == 3
+    assert sum(s["weekly"] for s in b3["snapshots"]) >= 100
     for snap in b3["snapshots"]:
-        assert snap["slices"]
+        if not snap["slices"]:
+            continue
+        assert not any(snap["after"].values())
         for sl in snap["slices"]:
             assert sl["hold"] >= 3 and sl["rmse"] >= 0
 
@@ -172,3 +174,71 @@ def test_b3_inversion_and_rejection(monkeypatch):
     price = call(100, 98, 0.25, 0.1, 0.27)
     assert implied(price, 100, 98, 0.25, 0.1) == pytest.approx(0.27)
     assert implied(0, 100, 98, 0.25, 0.1) is None
+
+
+@pytest.mark.parametrize("general", [False, True])
+def test_zero_exposure_closes_inventory(general):
+    import torch
+
+    from dhlab.desk.study import Joint, linear
+
+    x = torch.ones(2, 5, 6)
+    x[:, 1:, 2:5] = 0
+    model = Joint(general=general)
+    assert torch.all(model(x)[:, 1:] == 0)
+    x[:, :, 2:5] = 0
+    assert torch.all(model(x) == 0)
+    assert not linear({"book": np.zeros((2, 6, 4))}, 0.95, -10, 1).any()
+
+
+def test_cancelling_options_and_scaling():
+    from dhlab.desk.market import LEGS
+    from dhlab.desk.study import dataset, linear
+
+    params = calibrate()[0]
+    same = np.array([LEGS[0], LEGS[0], LEGS[-1]])
+    same[1, 3] *= -1
+    zero = dataset("Merton", 30, 71, params, legs=same)
+    assert not zero["book"].any()
+    assert not linear(zero, 1, -8).any()
+    for q in (2, -1):
+        a = dataset("GBM", 30, 21, params)
+        b = dataset("GBM", 30, 21, params, legs=LEGS * [1, 1, 1, q])
+        np.testing.assert_allclose(b["book"], q * a["book"])
+        np.testing.assert_allclose(linear(b, 1, 0), q * linear(a, 1, 0))
+
+
+def test_b3_prices_convex_and_calendar_ordered():
+    from dhlab.desk.market import svi
+
+    snaps = json.loads(
+        (Path(__file__).parents[1] / "site/data/b3_svi.json").read_text()
+    )["snapshots"]
+    k = np.linspace(0.6, 1.6, 4001)
+    for s in snaps:
+        previous = np.zeros_like(k)
+        for sl in s["slices"]:
+            v = svi(np.log(k), sl["params"])
+            assert np.all(v >= previous - 1e-12)
+            prices = bs(1, k, 1, np.sqrt(v), 1)[..., 0]
+            assert np.diff(prices, 2).min() >= -1e-12
+            assert np.diff(prices).max() <= 1e-12
+            previous = v
+
+
+def test_generalist_export_and_audit():
+    data = json.loads(
+        (Path(__file__).parents[1] / "site/data/transfer_books.json").read_text()
+    )
+    assert len(data["weights"]) == 20
+    for m in MODELS:
+        rows = data["markets"][m]
+        assert len(rows) == 6
+        for name, tests in rows.items():
+            if name in ("Calendar", "Butterfly"):
+                assert tests["audit"]["intervals"]["Unhedged"][2] < 0
+            t = tests["fresh"]
+            for k in ["Net delta", "Unhedged"]:
+                assert t["intervals"]["againstGeneral"][k][0] == pytest.approx(
+                    t["risk"][k] - t["risk"]["General"]
+                )

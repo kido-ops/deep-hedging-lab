@@ -60,9 +60,17 @@ function portfolio(data){
   const fits=[...row.fits].sort((a,b)=>a-b);
   const [a,b,w]=row.params["Linear band"];
   html("fit-report",`Linear multiplies net delta by ${f(a)} and adds ${b} shares. Linear band allows a deviation of ${w} shares. Smile delta reprices the options after a small stock move. Individual fits ranged from ${usd(fits[0])} to ${usd(fits.at(-1))}, median ${usd((fits[9]+fits[10])/2)}. ${row.training ? "Mean individual CVaR "+usd(row.training.mean)+" (SD "+usd(row.training.sd)+"). Resampling training seeds gives a 95% interval of "+row.training.meanInterval.map(usd).join(" to ")+" for that mean on fixed test paths." : ""}`);
-  const m=val("market"), transfer=data.transfer[m];
-  html("transfer-intro",`${m} · We kept the original rules and model weights fixed, then changed the positions. All six checks use sticky moneyness and 20,000 fresh paths per book, shared across books.`);
-  html("transfer",table(["Book","Linear","Joint net","95% gap"],Object.entries(transfer).map(([name,r])=>[name,f(r.test.Linear.risk),f(r.test["Joint net"].risk),interval(r.ci.Linear)])));
+  const m=val("market"), sample=val("book-sample");
+  const books=data.transferStudy.markets[m], fresh=sample==="fresh";
+  const book=books[val("book-name")][sample];
+  const selected=fresh?"General":"Joint net";
+  html("transfer-intro",m+" · In all three markets the original ensemble increased tail loss on calendars and butterflies versus no hedge. Each sample uses 20,000 shared paths per market and sticky moneyness.");
+  html("transfer",table(["Book","None","Delta",fresh?"General":"Joint"],Object.entries(books).map(([name,r])=>[name,...["Unhedged","Net delta",selected].map(k=>f(r[sample].risk[k]))]),val("book-name")));
+  const ci=book.intervals;
+  const vs=fresh?ci.againstGeneral:ci;
+  const gaps=["Unhedged","Net delta"].map(k=>[k,signed(vs[k][0]),interval(vs[k])]);
+  if(fresh)gaps.push(["Joint net",signed(-ci.General[0]),interval([0,-ci.General[2],-ci.General[1]])]);
+  html("book-detail",table(["Policy","CVaR"],Object.entries(book.risk).map(([name,v])=>[name,usd(v)]),selected)+table(["Gap vs "+(fresh?"General":"Joint"),"USD","95% interval"],gaps));
   const order=row.test["Delta + vega"];
   html("blocked",table(["Test paths","Count"],[["Incomplete sale at least once",order.partial],["Inventory at close",order.residual]]));
   const saving=1-row.test["Net delta"].cost/row.test.Separate.cost;
@@ -94,15 +102,24 @@ function book(data){
     table(["Fill price","Depth used","Shares"],trades.map(row=>[usd(100+dir*row.offset/100),`<div class="bar" style="width:${pct(row.size/+val("depth"))}"></div>`,f(row.size)])));
 }
 function historical({snapshots}){
-  options("b3date",snapshots.map(s=>s.date),snapshots[0].date);
+  const weekly=snapshots.filter(s=>s.weekly).flatMap(s=>s.slices);
+  const columns=["raw","rmse","linear","flat"];
+  const headers=["Raw","Restricted","Linear","Flat"];
+  const total=weekly.reduce((n,s)=>n+s.hold,0);
+  html("pooled",table(headers,[columns.map(k=>f(Math.sqrt(weekly.reduce((n,s)=>n+s.hold*s[k]**2,0)/total)))]));
+  options("b3date",snapshots.map(s=>s.date),"2025-03-31");
   const show=()=>{
     const s=snapshots.find(x=>x.date===val("b3date"));
-    html("b3results",table(["Sessions","Fit","Held out","SVI","Flat"],s.slices.map(x=>[x.days,x.fit,x.hold,f(x.rmse),f(x.flat)])));
+    if(!s.slices.length){html("b3results","No eligible slice on this date.");return;}
+    const counts=s.slices.map(r=>r.days+" sessions · "+r.fit+" fit / "+r.hold+" held out").join("<br>");
+    html("b3results",table(["Days",...headers],s.slices.map(x=>[x.days,...columns.map(k=>f(x[k]))]))+
+      `<p class="hint">${counts}<br>${s.weekly?"Weekly sample":"Extra audit date excluded from weekly totals"}. Raw → restricted violations · convexity ${s.before.butterfly} → ${s.after.butterfly}, calendar ${s.slices.length>1?s.before.calendar+" → "+s.after.calendar:"unavailable with one expiry"}.</p>`);
   };
   el("b3date").onchange=show;
   show();
 }
 function start(data){
+  options("book-name",Object.keys(data.books),"Calendar");
   fetch("data/b3_svi.json").then(r=>r.json()).then(historical).catch(()=>html("b3results","B3 results unavailable."));
   options("budget",Object.keys(data.cases["Merton-moneyness"]["40"].choices).map(Number).sort((a,b)=>a-b),2," USD");
   options("size",[10,25,50,100,150,200],100);
@@ -130,4 +147,4 @@ function start(data){
   el("loading").hidden=true;
   el("desk").hidden=false;
 }
-fetch("data/desk.json").then(r=>r.json()).then(start).catch(e=>{el("loading").textContent="Could not load the study. "+e.message;});
+Promise.all(["desk","transfer_books"].map(key=>fetch("data/"+key+".json").then(r=>r.json()))).then(([data,transferStudy])=>start({...data,transferStudy})).catch(e=>{el("loading").textContent="Could not load the study. "+e.message;});

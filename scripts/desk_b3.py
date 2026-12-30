@@ -57,6 +57,68 @@ def fit_slice(x, y):
     return [v[j] for v in [a, b, rho, m, w]]
 
 
+def joint_fit(samples):
+    """One shape per date. Increasing offsets enforce calendar ordering."""
+    if not samples:
+        return []
+    m, w, rho = [
+        a.ravel()
+        for a in np.meshgrid(
+            np.linspace(-0.12, 0.12, 13),
+            [0.01, 0.02, 0.04, 0.08, 0.16, 0.32],
+            np.linspace(-0.95, 0.95, 21),
+        )
+    ]
+    means = []
+    xy = xx = 0
+    for x, y in samples:
+        dx = x[:, None] - m
+        z = rho * dx + np.hypot(dx, w)
+        means.append((z.mean(0), y.mean(), len(y)))
+        centered = z - z.mean(0)
+        xy = xy + ((y - y.mean())[:, None] * centered).sum(0)
+        xx = xx + (centered**2).sum(0)
+    best = np.inf
+    for factor in np.linspace(0, 1, 21):
+        b = np.maximum(0, xy / np.maximum(xx, 1e-18)) * factor
+        B = b * (1 + abs(rho))
+        # Sufficient conditions for positive density at all log strikes.
+        floor = np.maximum(abs(m) * B, B**2 / np.maximum(1 - B**2 / 4, 1e-10)) + 1e-10
+        offsets = np.maximum.accumulate(
+            [np.maximum(floor, y - b * z) for z, y, _ in means], axis=0
+        )
+        err = b * b * xx - 2 * b * xy
+        for a, (z, y, n) in zip(offsets, means):
+            err += n * (a + b * z - y) ** 2
+        err[B >= 2] = np.inf
+        i = err.argmin()
+        if err[i] < best:
+            best = err[i]
+            params = [[a[i], b[i], rho[i], m[i], w[i]] for a in offsets]
+    return params
+
+
+def diagnostics(params):
+    x = np.linspace(-0.2, 0.2, 2001)
+    butterfly = calendar = 0
+    previous = None
+    for p in params:
+        _, b, r, m, w = p
+        v = svi(x, p)
+        h = np.hypot(x - m, w)
+        dv = b * (r + (x - m) / h)
+        g = (
+            (1 - x * dv / (2 * v)) ** 2
+            - dv**2 * (1 / v + 0.25) / 4
+            + b * w * w / (2 * h**3)
+        )
+        butterfly += int(g.min() < -1e-10)
+        if previous is not None:
+            calendar += int(np.any(v < previous - 1e-10))
+        previous = v
+    return {"butterfly": butterfly, "calendar": calendar}
+
+
 def snapshot(spot, calls, rates, day):
     dates = sorted(spot)
     _, bid, ask = spot[day]
@@ -79,6 +141,7 @@ def snapshot(spot, calls, rates, day):
         if v is not None and (0.03 < v < 1):
             by.setdefault(days, {}).setdefault(x, []).append(v)
     slices = []
+    groups = []
     for days, quotes in sorted(by.items()):
         if len(quotes) < 12:
             continue
@@ -86,7 +149,14 @@ def snapshot(spot, calls, rates, day):
         v = np.array([np.median(quotes[k]) for k in x])
         train = np.arange(len(x)) % 4 != 2
         t = days / 252
-        p = fit_slice(x[train], v[train] ** 2 * t)
+        if not train[-1]:
+            train[-1], train[-2] = True, False
+        groups.append((days, x, v, train))
+    samples = [(x[mask], v[mask] ** 2 * days / 252) for days, x, v, mask in groups]
+    restricted = joint_fit(samples)
+    raw = [fit_slice(x, y) for x, y in samples]
+    for (days, x, v, train), p, old in zip(groups, restricted, raw):
+        t = days / 252
         pred = np.sqrt(svi(x, p) / t)
 
         def rmse(y, obs=v[~train]):
@@ -98,22 +168,43 @@ def snapshot(spot, calls, rates, day):
                 "fit": int(train.sum()),
                 "hold": int((~train).sum()),
                 "params": p,
+                "rawParams": old,
+                "raw": rmse(np.sqrt(svi(x[~train], old) / t)),
+                "linear": rmse(np.interp(x[~train], x[train], v[train])),
                 "lo": x.min(),
                 "hi": x.max(),
                 "rmse": rmse(pred[~train]),
                 "flat": rmse(v[train].mean()),
             }
         )
-    return {"date": str(day), "rate": r, "slices": slices}
+    after = diagnostics(restricted)
+    if any(after.values()):
+        raise ValueError("shape failure")
+    return {
+        "date": str(day),
+        "rate": r,
+        "slices": slices,
+        "before": diagnostics(raw),
+        "after": after,
+    }
 
 
 if __name__ == "__main__":
     spot, calls, rates, hashes = read(Path(sys.argv[1]))
-    snapshots = [
-        snapshot(spot, calls, rates, dt.date(2025, m, d))
-        for m, d in [(3, 31), (6, 30), (9, 30)]
-    ]
-    print([(s["date"], len(s["slices"])) for s in snapshots])
+    weekly = {}
+    for day in sorted(spot):
+        weekly.setdefault(day.isocalendar()[:2], day)
+    dates = set(weekly.values())
+    dates.update(dt.date(2025, m, d) for m, d in [(3, 31), (6, 30), (9, 30)])
+    snapshots = []
+    for day in sorted(dates):
+        if day not in rates or not valid(*spot[day][1:]) or day not in calls:
+            row = {"date": str(day), "slices": [], "reason": "missing input"}
+        else:
+            row = snapshot(spot, calls, rates, day)
+        row["weekly"] = day in weekly.values()
+        snapshots.append(row)
+    print(len(snapshots), sum(bool(s["slices"]) for s in snapshots))
     Path("site/data/b3_svi.json").write_text(
         json.dumps(
             {"hashes": hashes, "snapshots": snapshots}, allow_nan=False, indent=2

@@ -50,11 +50,14 @@
 <p class="hint">1,000 paired resamples of test paths. Pointwise 95% intervals hold training fixed. These exploratory comparisons share paths.</p>
 </section>
 <section class="card">
-<div class="eyebrow">Unseen books · fixed depth 40</div>
+<div class="eyebrow">Transfer · fixed depth 40</div>
 <h2>What changes on a new book?</h2>
 <p id="transfer-intro"></p>
-<div class="scroll" id="transfer"></div>
-<p class="hint">Test CVaR in USD. Each interval shows linear minus ensemble. Compare within rows because position sizes differ. Choose a different market at the top.</p>
+<label>Sample<select id="book-sample"><option value="fresh">New test · two ensembles</option><option value="audit">Original test · one ensemble</option></select></label>
+<div id="transfer"></div>
+<label>Inspect a book<select id="book-name"></select></label>
+<div id="book-detail"></div>
+<p class="hint">CVaR in USD. Joint trained on the original portfolio. General trained on varied positions. Gaps subtract the indicated ensemble from each baseline. Positive favors the ensemble. Intervals are pointwise and hold training fixed. <a href="data/transfer_books.json">Data and weights</a></p>
 </section>
 </div>
 <div class="pair">
@@ -79,10 +82,10 @@
 <section class="card">
 <div class="eyebrow">B3 · BOVA11 calls</div>
 <h2>Does a smile fit real quotes?</h2>
-<p>Pick a trading date. We hid every fourth strike and estimated its implied volatility using a fitted curve (SVI) or a single average (flat).</p>
-<label>Trading date<select id="b3date"></select></label>
+<p>Across 105 weekly dates, 93 had enough data. On 476 held-out strikes the constrained curve had higher error than linear interpolation. The original fits violated convexity on 54 of 117 curves and calendar order on 22 of 24 expiry pairs. The restricted fits passed both checks.</p>
+<div id="pooled"></div><label>Trading date<select id="b3date"></select></label>
 <div id="b3results"></div>
-<p class="hint">Root mean squared error in volatility points. Lower is better. Each row is one expiry. Closing bid and ask midpoints, flat Selic and zero distributions assumed. Same-day interpolation only. The simulator above still uses synthetic prices. <a href="data/b3_svi.json">Fitted curves</a></p>
+<p class="hint">Root mean squared error in volatility points. Lower is better. Raw fits each expiry separately. Restricted shares a shape across expiries. Linear interpolates between strikes. Flat uses mean volatility. Closing bid and ask midpoints, flat Selic and zero distributions assumed. Same-day interpolation only. The simulator above still uses synthetic prices. <a href="data/b3_svi.json">Fitted curves</a></p>
 </section>
 <section class="card">
 <div class="eyebrow">Execution limits</div>
@@ -112,7 +115,7 @@
 <p id="machine"></p><div id="memory"></div><p class="hint">Peak process memory includes Python, imports, random inputs and output buffers. Each backend ran in its own process.</p>
 </section>
 </div>
-<footer>Exploratory simulation · Zero rates · 20 fits on one book · No live orders or observed fills. Costs cover hedge trades only. The surface and execution assumptions are illustrative. <a href="data/desk.json">Download results</a></footer>
+<footer>Exploratory simulation · Zero rates · 20 original fits and 20 generalists · No live orders or observed fills. Costs cover hedge trades only. The surface and execution assumptions are illustrative. <a href="data/desk.json">Download results</a></footer>
 </div>
 </main>
 <script src="js/desk.js"></script>

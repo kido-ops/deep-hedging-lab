@@ -64,7 +64,7 @@ Seeds 120–139 repeat the wide recipe independently of 100–119. For each grou
 | day 5 target | ww | 87 | 0.927 | 2.593 | 0.130 | 0.245 | 3.895 |
 | day 5 target | ensemble | 84 | 0.983 | 2.613 | 0.111 | 0.255 | 3.963 |
 
-[Paired differences and intervals](README.md#new-study--mean-loss-in-the-worst-5) · [Previous complete-case study](https://github.com/kido-ops/deep-hedging-lab/blob/b486213/FOLLOWUP.md).
+[Paired differences and intervals](RESEARCH.md#new-study--mean-loss-in-the-worst-5) · [Previous complete-case study](https://github.com/kido-ops/deep-hedging-lab/blob/b486213/FOLLOWUP.md).
 
 ## What was trained
 
@@ -119,11 +119,11 @@ These are post-protocol diagnostics. Seeds 100–104 are the first five wide fit
 
 Each fit uses 600 batches of 512, Adam starting at 0.002 with cosine decay, gradient clipping at 1 and mean loss in the worst 5% after division by the quoted BS premium. Bands use projected parameter bounds after each step. Broad fits sample market and volatility with noisy quotes. Specialists simulate Merton at 20% with the correct quote. Specialization and removal of quote noise are confounded. We average positions separately in each group of five before charging 10 bp on net orders.
 
-Evaluate on 50,000 fresh ATM paths per market at 20%, seeds 840001–840003 in the order Merton, GBM, Heston. Same 30 steps and no terminal unwind as the primary simulation. Report dollars per call before premium. The projection comparison reuses the previously tuned parameters on the new Merton paths. Intervals use 2,000 paired path draws with fixed policies and no multiplicity adjustment. [Full results](results/matched.json) · [Summary](README.md#does-specialization-travel)
+Evaluate on 50,000 fresh ATM paths per market at 20%, seeds 840001–840003 in the order Merton, GBM, Heston. Same 30 steps and no terminal unwind as the primary simulation. Report dollars per call before premium. The projection comparison reuses the previously tuned parameters on the new Merton paths. Intervals use 2,000 paired path draws with fixed policies and no multiplicity adjustment. [Full results](results/matched.json) · [Summary](RESEARCH.md#does-specialization-travel)
 
 ### Six transfer checks
 
-These exploratory scenarios were first examined during review, after the registered test. The published rerun uses the same six evaluation seeds as that review. The 120,000 paths are separate from the earlier 50,000 per market. No model selection or retraining occurs. See the [table](README.md#six-further-transfer-checks) and [machine-readable estimates](results/transfer_stress.json).
+These exploratory scenarios were first examined during review, after the registered test. The published rerun uses the same six evaluation seeds as that review. The 120,000 paths are separate from the earlier 50,000 per market. No model selection or retraining occurs. See the [table](RESEARCH.md#six-further-transfer-checks) and [machine-readable estimates](results/transfer_stress.json).
 
 * Run `PYTHONPATH=src:scripts python scripts/transfer_stress.py` from the root with the pinned numerical dependencies. The follow-up pipeline also runs this step before exporting the site.
 * Use seeds 916000–916005 in table order and checkpoints 100–104 in both groups. Each network uses its own position history. The ensemble averages positions and pays 10 bp on net trades, with no terminal stock liquidation. All options start at the money and run for 30 steps.
@@ -163,7 +163,7 @@ These are post hoc diagnostics on the six samples above. The checkpoint groups, 
 
 ### Risk profiles
 
-Run `PYTHONPATH=src:scripts python scripts/risk_profile.py` from the repository root after the fits are available. The [table](README.md#trading-costs-and-the-worst-1) reuses these draws. It is a descriptive comparison with no new hypothesis tests or additional independent observations.
+Run `PYTHONPATH=src:scripts python scripts/risk_profile.py` from the repository root after the fits are available. The [table](RESEARCH.md#trading-costs-and-the-worst-1) reuses these draws. It is a descriptive comparison with no new hypothesis tests or additional independent observations.
 
 | Simulation | Seed | Paths | Worst 5% | Worst 1% |
 |---|---:|---:|---:|---:|
@@ -226,7 +226,7 @@ Classical minus ensemble CVaR 95% in BRL per unit. Negative values favor the cla
 | Expiry | 20% | 1948 | 257 | 98 | -0.016 [-0.251, +0.110] | +0.120 [-0.283, +0.296] | +0.164 [-0.206, +0.606] |
 | Expiry | 10% | 1337 | 256 | 67 | -0.004 [-0.278, +0.126] | +0.133 [-0.284, +0.301] | +0.139 [-0.241, +0.601] |
 
-[Absolute scores](README.md#b3-liquidity) · [Full precision](results/traded.json)
+[Absolute scores](RESEARCH.md#b3-liquidity) · [Full precision](results/traded.json)
 
 ### Filtered tail diagnostics
 
@@ -337,7 +337,7 @@ done
 curl -fSL 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.11/dados?formato=json&dataInicial=01/01/2024&dataFinal=31/12/2025' -o "$INPUTS/selic.json"
 ```
 
-Choose one command in the same shell after [environment setup](README.md#reproduce).
+Choose one command in the same shell after [environment setup](RESEARCH.md#reproduce).
 
 ```sh
 scripts/run_followup.sh "$INPUTS"          # replay from saved weights

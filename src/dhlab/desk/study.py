@@ -46,8 +46,9 @@ def dataset(model, n, seed, p, sticky="moneyness", legs=LEGS):
 
 
 class Joint(nn.Module):
-    def __init__(self):
+    def __init__(self, general=False):
         super().__init__()
+        self.general = general
         self.net = nn.Sequential(nn.Linear(7, 24), nn.Tanh(), nn.Linear(24, 2))
 
     def forward(self, x):
@@ -57,27 +58,45 @@ class Joint(nn.Module):
             adjustment, width = self.net(torch.cat([a, prev[:, None] / 100], 1)).unbind(
                 1
             )
-            target = -100 * a[:, 2] + 40 * adjustment.tanh()
-            w = 15 * width.sigmoid()
+            exposure = a[:, 2:5].abs().sum(1)
+            scale = (
+                exposure.clamp(max=1.0) if self.general else (exposure > 0).to(x.dtype)
+            )
+            target = -100 * a[:, 2] + 40 * scale * adjustment.tanh()
+            w = 15 * scale * width.sigmoid()
             prev = prev.clamp(target - w, target + w).clamp(-LIMIT, LIMIT)
             path.append(prev)
         return torch.stack(path, 1)
 
 
-def fit(params, seed=314, sample=314):
+def fit(params, seed=314, sample=314, books=None):
     torch.manual_seed(seed)
     rng = np.random.default_rng(sample)
-    data = [
-        dataset(m, 4096, 10000 + sample * 10 + i, params) for i, m in enumerate(MODELS)
-    ]
+    data = (
+        [
+            dataset(m, 4096, 10000 + sample * 10 + i, params)
+            for i, m in enumerate(MODELS)
+        ]
+        if books is None
+        else [
+            dataset(m, 512, 200000 + sample * 1000 + i * 100 + j, params, legs=legs)
+            for i, m in enumerate(MODELS)
+            for j, legs in enumerate(books)
+        ]
+    )
     x, s, b = [
         torch.tensor(np.concatenate([r[key] for r in data]), dtype=torch.float32)
         for key in ("features", "spot", "book")
     ]
-    net = Joint()
+    net = Joint(general=books is not None)
     opt = torch.optim.Adam(net.parameters(), lr=0.004)
     for _ in range(300):
-        idx = rng.integers(len(x), size=512)
+        # Each batch estimates one book's tail, so large books cannot occupy every tail.
+        idx = (
+            rng.integers(len(x), size=512)
+            if books is None
+            else rng.integers(len(data)) * 512 + rng.integers(512, size=512)
+        )
         u = net(x[idx])
         size = nn.functional.pad(u, (1, 1)).diff().abs()
         levels = torch.floor(size / 40)
@@ -153,11 +172,12 @@ def tail(loss):
 
 
 def linear(d, a, b, w=0):
-    x = -a * d["book"][:, :-1, 1] + b
+    active = np.any(d["book"][:, :-1, 1:] != 0, axis=2)
+    x = -a * d["book"][:, :-1, 1] + b * active
     if w:
         prev = np.zeros(len(x))
-        for col in x.T:
-            prev = prev.clip(col - w, col + w).clip(-LIMIT, LIMIT)
+        for col, live in zip(x.T, active.T):
+            prev = prev.clip(col - w, col + w).clip(-LIMIT, LIMIT) * live
             col[:] = prev
     return x.clip(-LIMIT, LIMIT)[:, :, None]
 

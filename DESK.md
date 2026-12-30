@@ -12,10 +12,11 @@ python3.12 -m venv .venv
 .venv/bin/python scripts/build_desk.py
 .venv/bin/python -m pytest -q
 PYTHONPATH=src .venv/bin/python scripts/desk_study.py
+PYTHONPATH=src .venv/bin/python scripts/desk_transfer.py
 .venv/bin/python scripts/serve.py
 ```
 
-Open http://localhost:5217/desk.html. The site works from the checked-in snapshot even without compiling. Without a native build, pytest skips the desk module. CI builds it before testing. The study overwrites only site/data/desk.json. Timings and memory are hardware-dependent. The 20 neural fits are serialized inside this file, outside the original inventory of .pt checkpoints.
+Open http://localhost:5217/desk.html. The site works from the checked-in snapshot even without compiling. Without a native build, pytest skips the desk module. CI builds it before testing. The two scripts regenerate site/data/desk.json and site/data/transfer_books.json respectively. Timings and memory are hardware-dependent. Each JSON contains 20 fits, outside the original inventory of .pt checkpoints.
 
 ## Experiment
 
@@ -50,6 +51,25 @@ The [earlier snapshot](https://github.com/kido-ops/deep-hedging-lab/tree/2147d88
 * For each paired gap, resample whole paths with replacement 1,000 times and rerank losses separately. Report 2.5% and 97.5% percentiles for comparator minus ensemble. These pointwise intervals condition on training and validation, without multiplicity correction.
 * Reuse the original book’s linear coefficients, band widths and network weights without refitting on short straddle, iron condor, calendar, butterfly, half-size and double-size books. See `books` for positions and `transfer` for results. Seeds 84000–84002, 20,000 paths per market shared across books, depth 40 and sticky moneyness. Two checks vary scale only. This measures transfer from one training portfolio.
 
+### What failed on transfer?
+
+The original policy could open 1.57 shares against an empty portfolio. Both networks now multiply the centre correction and band radius by zero when delta, gamma and vega all vanish. Linear rules also suppress the intercept and reset inventory there. This guard handles the empty book and cancelling positions. It does not guarantee that hedging always reduces risk.
+
+On the original transfer paths, the single-book ensemble lost more than an unhedged portfolio in six cases. These were identified after inspecting results. CVaR gaps below are unhedged minus ensemble, with 1,000 paired draws. Negative favors staying flat.
+
+| Market | Book | No hedge | Net delta | Original | Gap [95% interval] |
+|---|---|---:|---:|---:|---:|
+| GBM | Calendar | 56.26 | 18.03 | 63.90 | -7.64 [-8.28, -6.98] |
+| GBM | Butterfly | 20.89 | 5.80 | 22.41 | -1.52 [-2.05, -0.99] |
+| Merton | Calendar | 69.68 | 52.63 | 93.43 | -23.75 [-25.26, -22.17] |
+| Merton | Butterfly | 23.88 | 18.73 | 36.03 | -12.15 [-13.13, -11.18] |
+| Heston | Calendar | 56.61 | 18.06 | 66.68 | -10.07 [-10.88, -9.24] |
+| Heston | Butterfly | 19.73 | 9.60 | 29.15 | -9.41 [-9.98, -8.85] |
+
+[Transfer script](scripts/desk_transfer.py) verifies the original risk numbers against the saved snapshot. Then it compares both ensembles on new seeds 94000–94002. Depth 40, sticky moneyness, 20,000 paths per market shared across books. The [export](site/data/transfer_books.json) includes both samples, all scores, paired intervals and generalist weights. Interval seeds equal the sample seed plus 100. These are exploratory, conditional on fits.
+
+The generalist crosses the same five initialization seeds and four data seeds. Each data seed generates one empty book and seven each of single options, verticals and opposite-side two-strike positions. Positions have signed sizes 25, 55 or 90. No test book is used for training. Each book gets 512 paths per market with seed 200000 + 1000 × data seed + 100 × market index + book index. Each of 300 Adam steps samples a book and market uniformly and resamples 512 paths from that group. The generalist scales the band radius and centre correction by min(1, |delta|/100 + |gamma|/10 + |vega|/1500), using vega per unit of volatility. This is a heuristic. Changing the guard, training mix and batching together prevents attributing results to one change.
+
 ### Matching and execution
 
 [execution.py](src/dhlab/desk/execution.py) uses a symmetric book with D shares at each one-cent level, starting one cent from mid. For the hedge call, depth is D/2 and the first level is three cents from mid, rounded outward to whole cents. Separate gross buys and sells consume their respective sides. The book replenishes at the next date. The vectorized sweep formula sums the same levels as the C++ price-time matcher. Tests compare them for partial, exact and multi-level fills. The C++ API accepts positive quantities, a buy flag, integer price ticks and an immediate-or-cancel flag. A zero price denotes an aggressive market order. It returns order ID, residual size and maker fills. Resting residuals can be canceled.
@@ -70,8 +90,25 @@ At 40 shares per level and sticky moneyness, the following test CVaRs are dollar
 
 ### Empirical volatility check
 
-Use the [B3 and Selic downloads](FOLLOWUP.md#reproduction), then run `PYTHONPATH=src:scripts python scripts/desk_b3.py "$INPUTS"`. [Aggregate parameters and hashes](site/data/b3_svi.json) cover March 31, June 30 and September 30, 2025. Use traded BOVA11 calls with two-sided closing quotes, relative spread at most 30%, 10–126 remaining ETF sessions, observed expiry and absolute log-forward moneyness at most 0.20. Invert midpoint prices using a European approximation with ETF midpoint, zero distributions and that day’s Selic held flat, annualized over 252 sessions. Discard implied volatilities outside (3%,100%). Use the median per strike. Quotes may be asynchronous and exercise terms can differ from this approximation.
+Use the [B3 and Selic downloads](FOLLOWUP.md#reproduction), then run `PYTHONPATH=src:scripts python scripts/desk_b3.py "$INPUTS"`. [Aggregate parameters and hashes](site/data/b3_svi.json) cover the first observed ETF session of each ISO week in 2024–25 plus the three original audit dates. September 30, 2025 is an extra date excluded from weekly totals. Twelve of 105 weekly dates have no usable slice. Requiring expiry within the ETF history limits coverage near the sample end. Use traded BOVA11 calls with two-sided closing quotes, relative spread at most 30%, 10–126 remaining ETF sessions, observed expiry and absolute log-forward moneyness at most 0.20. Invert midpoint prices using a European approximation with ETF midpoint, zero distributions and that day’s Selic held flat, annualized over 252 sessions. Discard implied volatilities outside (3%,100%). Use the median per strike. Quotes may be asynchronous and exercise terms can differ from this approximation.
 
-Require at least 12 strikes per expiry. Hold out the third strike and every fourth thereafter in ascending order. Fit raw SVI by least squares on total variance with a grid over centre, width and correlation, profiling intercept and slope. Compare volatility RMSE against mean training IV on the same held-out strikes. Six slices contain 68 fitting and 21 held-out observations. SVI wins four. Each slice is independent in the calibration, with no cross-expiry arbitrage constraint. These are sparse historical fits, separate from the 77 synthetic quotes used for hedging.
+Require at least 12 strikes per expiry. Hold out the third and every fourth subsequent strike in ascending order. Move an endpoint holdout one position inward so linear interpolation always has neighbors. Across 117 weekly slices we used 1,498 fitting and 476 held-out observations. Baselines are the training mean IV, piecewise linear IV in log-forward moneyness and raw SVI fitted separately by expiry. Only the constrained curve is intended to satisfy both shape restrictions. Raw parameters remain available for audit.
+
+**Shape restrictions.** Fit one raw SVI shape per date with common b, ρ, m and σ. Search a grid of centres, widths and correlations. Estimate the common slope by within-expiry least squares, try 21 shrinkage factors and floor the expiry intercepts before taking a running maximum. Choose the lowest training total-variance error in this menu. Nondecreasing intercepts order total variance for all log strikes.
+
+Let B = b(1 + |ρ|). Require B < 2 and a > max(|m|B, B²/(1 − B²/4)). Since w ≥ a, |w′| ≤ B, w″ ≥ 0 and w − k w′ ≥ a − |m|B, the density factor (1 − k w′/(2w))² − w′²(1/w + 1/4)/4 + w″/2 is positive. These are conservative sufficient restrictions on fitted expiries. The simulator still uses its own synthetic surface.
+
+On a common grid of 2,001 log strikes from −0.20 to 0.20, including extrapolation, raw fits violate convexity on 54/117 curves and calendar order on 22/24 adjacent pairs. Restricted fits have zero detected violations. The original three-date check goes from 4/6 and 3/3 to zero. Separate tests check call price convexity by finite differences. Violations in fitted curves do not establish executable arbitrage.
+
+| Weekly held-out IV | Pooled RMSE in vol points |
+|---|---:|
+| Raw SVI | 2.51 |
+| Restricted SVI | 4.19 |
+| Linear interpolation | 2.67 |
+| Flat | 4.83 |
+
+Pooled RMSE weights squared errors by held-out strike count. Restricted SVI beats linear interpolation on 48/117 slices. The shared shape sacrifices accuracy. The repeated dates do not constitute independent tests.
+
+### Kernel benchmark
 
 [desk_bench.py](scripts/desk_bench.py) uses isolated processes with identical double-precision innovations, one warm-up and seven timed repetitions per model. Only path evolution and output allocation are timed. Peak RSS includes the host runtime and imports. PyTorch uses one CPU thread. C++ splits paths into contiguous ranges on one or four threads. NumPy is the reference. The study aborts on numerical disagreement beyond 1e−11 relative and absolute tolerances. No end-to-end training speedup is inferred.

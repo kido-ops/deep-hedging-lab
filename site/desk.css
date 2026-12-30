@@ -46,3 +46,13 @@ tr.active{color:var(--good);background:color-mix(in srgb,var(--nn) 10%,transpare
   #intervals :is(th,td){padding-inline:1px}
 }
 #intervals td,#compare td,#blocked td{white-space:normal}
+#transfer table{table-layout:fixed}
+#transfer th:first-child{width:31%}
+#transfer th:last-child{width:23%}
+#transfer :is(th,td), #book-detail :is(th,td), #b3results :is(th,td),#pooled :is(th,td){white-space:normal;overflow-wrap:anywhere}
+#book-sample,#book-name,#b3date{width:100%;min-width:0}
+#book-name,#book-sample,#book-detail table,#b3date,#pooled{margin:8px 0 14px}
+@media(max-width:420px){
+  #book-detail :is(th,td),#b3results :is(th,td),#pooled :is(th,td){padding-inline:1px;font-size:11px}
+  #transfer :is(th,td){font-size:11px}
+}

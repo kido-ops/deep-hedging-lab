@@ -8,13 +8,15 @@ export async function portfolio(el) {
     const {cases} = await snapshot;
     card.innerHTML = `
       <label>Market <select><option selected>Merton</option><option>GBM</option><option>Heston</option></select></label>
+      <label style="display:block;margin-top:10px"><input type="checkbox"> Keep volatility tied to strike</label>
       <div aria-live="polite"></div>
-      <small>USD per portfolio over 10 sessions · 20,000 simulated paths per market · 40 shares per price level · sticky moneyness</small>
+      <small>USD per portfolio over 10 sessions · 20,000 simulated paths per market · 40 shares per price level</small>
       <a class="btn primary" href="desk.html">Open portfolio desk →</a>`;
     const select = card.querySelector("select");
+    const fixed=card.querySelector("input");
     function update() {
       const market = select.value;
-      const row = cases[market + "-moneyness"]["40"];
+      const row = cases[market + (fixed.checked ? "-strike" : "-moneyness")]["40"];
       const results = row.test;
       const names = ["Separate", "Net delta", "Linear", "Joint net", "Delta + vega"];
       const max = Math.max(...names.map(n => results[n].risk));
@@ -31,7 +33,7 @@ export async function portfolio(el) {
         <p>In ${market}, the ensemble’s severe losses averaged $${Math.abs(diff).toFixed(2)} ${diff > 0 ? "more" : "less"} than the linear rule’s.</p>
         <small>Linear minus ensemble · 95% paired interval [${low.toFixed(2)}, ${high.toFixed(2)}] USD. ${low <= 0 && high >= 0 ? "The direction is uncertain." : "Exploratory, with training held fixed."}</small>`;
     }
-    select.onchange = update;
+    select.onchange = fixed.onchange = update;
     update();
   } catch {
     snapshot = undefined;

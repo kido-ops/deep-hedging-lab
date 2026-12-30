@@ -51,7 +51,9 @@ At 50%, 27 paired intervals favored the classical rule, four favored the network
 
 At 50%, 26 of the rule’s 31 CVaR wins used a positive width. The other five used zero. We froze every choice and replayed all 108 comparisons on 60,000 new simulated paths. The network again won 46 cases overall. At 50% the rule cut both risk and cost in eight retests. [Explore both samples](https://deep-hedging-lab.vercel.app/desk.html#budgets) · [Retest design and results](DESK.md#frozen-policy-retest)
 
-**Why 108 comparisons but 104 distinct configurations?** For four standard Merton books, raising the budget from 75% to 100% left both the optional-band rule and the network settings unchanged. We count both limits to report each budget separately. Cases within a market share simulated paths. [Four repeated settings](DESK.md#repeated-settings-across-budgets)
+**Why 108 comparisons but 104 distinct configurations?** For four standard Merton books, raising the budget from 75% to 100% left both the optional-band rule and the network settings unchanged. We keep both rows in the per-budget tables. Counting each configuration once reduces the network’s CVaR wins from **46/108 (42.59%) to 42/104 (40.38%)** in both samples. The rule keeps 62 wins and the same ten cases change winner on retest.
+
+Across the 104 configurations, the network cut both risk and cost in 27 cases versus 12 for the rule. On retest those counts were 29 and 14. Cases within a market share paths. [Four repeated settings](DESK.md#repeated-settings-across-budgets) · [Sensitivity check](DESK.md#counting-each-configuration-once)
 
 **Two patterns across the three budgets** ([breakdown](DESK.md#what-changed-in-the-retest))
 

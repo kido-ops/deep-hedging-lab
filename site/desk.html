@@ -81,7 +81,17 @@
 <p class="hint">We froze the network and all selected settings, then drew 20,000 new paths in each of three markets. Cases within a market share paths. Across all budgets, all 10 ranking changes came from the 13 intervals including zero. This checks sensitivity to simulated shocks. It cannot establish interval coverage. <a href="data/retest.json">Retest data</a></p>
 <details id="repeated-settings"><summary>Why 108 comparisons but 104 distinct configurations?</summary>
 <p>In Merton, select standard positions and switch between 75% and 100%. For Iron condor, Butterfly, Half size and Double size, the optional-band rule and network kept the same settings. Their costs and tail losses matched across those two limits within each sample.</p>
-<p>We keep both budgets in the counts. The 104 distinct configurations still share simulated paths within each market.</p></details>
+<p>All four repeats favored the network on tail risk. Counting each configuration once lowers its win rate from 46/108 (42.59%) to 42/104 (40.38%) in both samples. The rule keeps 62 wins. The same ten cases change winner on retest.</p>
+<p><strong>Who reduced both risk and cost?</strong> The last column counts cases where lower risk cost more.</p>
+<table aria-label="Risk and cost before and after removing repeats">
+<thead><tr><th scope="col">Sample · cases</th><th scope="col">Net</th><th scope="col">Rule</th><th scope="col">Trade-off</th></tr></thead>
+<tbody>
+<tr><th scope="row">Original · 108</th><td>29</td><td>12</td><td>67</td></tr>
+<tr><th scope="row">Original · 104</th><td>27</td><td>12</td><td>65</td></tr>
+<tr><th scope="row">Retest · 108</th><td>31</td><td>14</td><td>63</td></tr>
+<tr><th scope="row">Retest · 104</th><td>29</td><td>14</td><td>61</td></tr>
+</tbody></table>
+<p class="hint">This check pools all budgets. Each budget above still has 36 cases. The 104 distinct configurations share simulated paths within each market.</p></details>
 <h3>Does another training run change the answer?</h3>
 <div id="repeat"></div>
 <p class="hint">Against ordinary delta, the network won in all six runs for 12 of 18 standard cases, lost all six for five cases and split the Heston calendar. Six independent groups of 20 networks share 4,096 test paths per market. The second interval also resamples the six groups. Both are exploratory. <a href="data/retrain.json">All runs</a></p>

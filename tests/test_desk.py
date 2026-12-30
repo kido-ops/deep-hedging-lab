@@ -599,7 +599,8 @@ def test_budget_targets_and_ranking_changes(
     )
 
 
-def test_repeated_budget_settings():
+@pytest.fixture
+def budget_groups():
     root = Path(__file__).parents[1] / "site/data"
     original = json.loads((root / "budget.json").read_text())
     fresh = json.loads((root / "retest.json").read_text())["markets"]
@@ -618,6 +619,11 @@ def test_repeated_budget_settings():
                         row["General"]["a"],
                     )
                     groups.setdefault(key, set()).add(cap)
+    return original, fresh, groups
+
+
+def test_repeated_budget_settings(budget_groups):
+    original, fresh, groups = budget_groups
     assert len(groups) == 104
     assert sum(map(len, groups.values())) == 108
     repeated = {key for key, caps in groups.items() if len(caps) > 1}
@@ -635,3 +641,36 @@ def test_repeated_budget_settings():
             for policy in ("Band", "General"):
                 for metric in ("risk", "cost"):
                     assert pair["75"][policy][metric] == pair["100"][policy][metric]
+
+
+@pytest.mark.parametrize(
+    "unique,expected",
+    [
+        (False, [(46, 29, 12, 67), (46, 31, 14, 63)]),
+        (True, [(42, 27, 12, 65), (42, 29, 14, 61)]),
+    ],
+)
+def test_budget_sensitivity(budget_groups, unique, expected):
+    """Count each optional-band matchup once or keep every budget scenario."""
+    original, fresh, groups = budget_groups
+    cases = [
+        (key[:3], cap)
+        for key, caps in groups.items()
+        for cap in ([min(caps, key=int)] if unique else caps)
+    ]
+    winners = []
+    for sample, counts in zip((original, fresh), expected, strict=True):
+        rows = [sample[m][b][s][cap] for (m, b, s), cap in cases]
+        risk, cost = [
+            np.array([r["Band"][metric] - r["General"][metric] for r in rows])
+            for metric in ("risk", "cost")
+        ]
+        winners.append(risk > 0)
+        assert (
+            (risk > 0).sum(),
+            ((risk > 0) & (cost > 0)).sum(),
+            ((risk < 0) & (cost < 0)).sum(),
+            (risk * cost < 0).sum(),
+        ) == counts
+        assert (risk < 0).sum() == 62
+    assert np.count_nonzero(winners[0] != winners[1]) == 10

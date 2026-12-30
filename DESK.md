@@ -241,6 +241,26 @@ In four standard Merton books, raising the cap from 75% to 100% left both polici
 
 Within each sample, the two caps produced identical CVaR and mean cost for each policy in these four books. We retain both rows to show what changing the budget did. The 46/108 network wins count budget scenarios. Shared paths within markets also make the 104 distinct configurations statistically dependent. This count applies only to the optional-band comparison.
 
+#### Counting each configuration once
+
+As a sensitivity check, we keep the 75% row and drop the identical 100% row for each of the four pairs above. Keeping the higher cap instead gives the same scores. We use the original selection keys in both samples and leave all per-budget results unchanged. This changes the weight of repeated policies without refitting them.
+
+| Counting method | Network CVaR wins in each sample | Rule CVaR wins in each sample | Winner changes on retest |
+|---|---:|---:|---:|
+| All 108 scenarios | 46 (42.59%) | 62 | 10 |
+| 104 distinct configurations | 42 (40.38%) | 62 | 10 |
+
+The network had lower tail loss in all four removed rows in both samples. Counting each configuration once lowers its win rate by 2.21 percentage points. The classical rule still wins more often on CVaR, while the network more often reduces **both** CVaR and mean trading cost. The table below counts strict improvements on both measures using unrounded values.
+
+| Sample | Cases | Network lower on both | Rule lower on both | Trade-off |
+|---|---:|---:|---:|---:|
+| Original | 108 | 29 | 12 | 67 |
+| Original | 104 | 27 | 12 | 65 |
+| Retest | 108 | 31 | 14 | 63 |
+| Retest | 104 | 29 | 14 | 61 |
+
+The ten reversals remain the same because none of the repeated pairs changed winner. The 104 configurations still share shocks within markets. These descriptive counts do not estimate a probability of winning on a new portfolio. To reproduce the counts using the published [original](site/data/budget.json) and [retest](site/data/retest.json) after building the native module, run `python -m pytest tests/test_desk.py -k "budget_sensitivity or repeated_budget_settings"`.
+
 #### What changed in the retest?
 
 We matched market, book, position direction and budget across [original results](site/data/budget.json) and [retest](site/data/retest.json). These two diagnostics were chosen after inspecting the results.

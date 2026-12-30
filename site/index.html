@@ -20,7 +20,7 @@
     <div class="hero-text">
       <div class="eyebrow">Research note · interactive</div>
       <h1>Deep Hedging Lab</h1>
-      <p class="lede">Can a network protect an option seller better than a simple rule? In a registered simulation, it reduced average loss in the worst 5% by <strong>0.66%</strong> against a fixed rule. The gain was unclear against an adaptive rule. Brazilian option quotes showed no consistent advantage.</p>
+      <p class="lede">When does a neural hedge beat a simple rule? It cut severe losses by <strong>0.66%</strong> in a registered simulation. A tuned delta won <strong>23 of 36</strong> portfolio tests. Brazilian options showed no clear winner.</p>
       <div class="hero-ctas">
         <a class="btn primary" href="tour.html?quick=1">Six-chapter overview <span aria-hidden="true">→</span></a>
         <a class="btn" href="desk.html">Portfolio desk →</a>
@@ -165,7 +165,7 @@
       <h2>Four options, one hedge</h2>
       <p>When one option calls for buying shares and another calls for selling, how much can we save by combining orders? Net delta combines them. Linear scales that hedge and adds an offset that shrinks with exposure. Joint net averages 20 networks. Does the extra complexity help?</p>
       <p>Delta + vega also trades an option to manage volatility risk. That extra instrument makes it a different comparison.</p>
-      <p>On standard positions the generalist reduced tail risk versus delta in 1/6 GBM books, 6/6 Merton books and 5/6 Heston books. It cost less on all 18. Books share simulated paths. A separately calibrated delta multiplier beat the generalist on tail risk in 23 of 36 additional comparisons.</p><p>On 322 historical BOVA11 call spreads, the estimated advantage over delta was R$3.11 per spread. The 95% interval includes zero. <a href="desk.html#history">Inspect the Brazilian replay →</a></p>
+      <p>On standard positions the generalist reduced tail risk versus delta in 1/6 GBM books, 6/6 Merton books and 5/6 Heston books. It cost less on all 18. Books share simulated paths. A separately calibrated delta multiplier beat the generalist on tail risk in 23 of 36 additional comparisons.</p><p>On 322 historical BOVA11 call spreads, the estimated advantage over delta was R$3.24 per spread using simulated fills. The 95% interval includes zero. So do the intervals against four rules on 257 later entries with 20-session blocks. <a href="desk.html#history">Explore the replay, equal budgets and six training runs →</a></p>
       <a href="tour.html#portfolio">Walk through the example →</a>
     </div>
     <div id="book-results"></div>

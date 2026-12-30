@@ -69,11 +69,74 @@ def cash_loss(u, quotes, carry, credit, debit):
     return debit - cash, fees
 
 
-def describe(entries, n, block):
-    dates = np.array([r["index"] for r in entries])
-    losses = {
-        k: np.array([r[k][0] for r in entries]) for k in ("None", "Delta", "General")
+@torch.no_grad()
+def feedback(signals, nets, quotes, whole=False, virtual=False):
+    held = torch.zeros(1)
+    result = []
+    for t, a in enumerate(torch.tensor(signals, dtype=torch.float32)):
+        if virtual or valid(*quotes[t][1:]):
+            held = torch.stack([net.step(a[None, :], held) for net in nets]).mean(0)
+            if whole:
+                held = held.round()
+        result.append(held.item())
+    return result
+
+
+def band(delta, quotes, a, w):
+    held = 0.0
+    path = []
+    for t, d in enumerate(delta):
+        if valid(*quotes[t][1:]):
+            held = min(max(held, a * d - w), a * d + w)
+        path.append(held)
+    return path
+
+
+def pick(rows, day, grid):
+    done = [r for r in rows if r["end"] < day]
+    if len(done) < 60:
+        return (1, 0)
+    return min(
+        grid, key=lambda key: tail(np.array([r["candidates"][key][0] for r in done]))
+    )
+
+
+def diagnostics(rows):
+    def gap(rs, name="General", base="Delta"):
+        return float(
+            tail(np.array([r[base][0] for r in rs]))
+            - tail(np.array([r[name][0] for r in rs]))
+        )
+
+    def worst(name):
+        return sorted(rows, key=lambda r: -r[name][0])[: (len(rows) + 19) // 20]
+
+    tails = {k: worst(k) for k in ("Delta", "General")}
+    ontime = [r for r in rows if r["timely"]]
+    return {
+        "legacy": gap(rows, "Legacy"),
+        "virtual": gap(rows, "Virtual"),
+        "whole": gap(rows, "Whole", "Rounded"),
+        "timely": gap(ontime),
+        "timelyN": len(ontime),
+        "joint": len(
+            {r["index"] for r in tails["Delta"]}
+            & {r["index"] for r in tails["General"]}
+        ),
+        "changed": sum(r["Virtual"][0] != r["General"][0] for r in rows),
+        "expiries": {
+            e: dict(
+                gap=gap([r for r in rows if r["expiry"] != e]),
+                **{k: sum(r["expiry"] == e for r in v) for k, v in tails.items()},
+            )
+            for e in sorted({r["expiry"] for r in rows})
+        },
     }
+
+
+def describe(entries, n, block, keys=("None", "Delta", "General")):
+    dates = np.array([r["index"] for r in entries])
+    losses = {k: np.array([r[k][0] for r in entries]) for k in keys}
     rng = np.random.default_rng(281000 + block)
     boot = {k: [] for k in losses}
     for _ in range(2000):
@@ -183,13 +246,62 @@ def run(folder):
         general = predictions({"features": np.array([signals])}, nets).mean(0)[0]
         etf = [spot[d] for d in dates[j : j + 11]]
         eta += sum(not valid(*row[1:]) for row in etf)
-        row = {"index": j - start, "year": dates[j].year, "expiry": expiry}
-        for name, u in [("General", general), ("Delta", delta), ("None", np.zeros(10))]:
-            row[name] = cash_loss(u, etf, growth[j:exit_day] + [1.0], credit, debit)
+        row = {
+            "index": j - start,
+            "year": dates[j].year,
+            "expiry": dates[expiry].isoformat(),
+            "end": exit_day,
+            "timely": exit_day == j + 10,
+        }
+
+        def score(
+            u, etf=etf, carry=growth[j:exit_day] + [1.0], credit=credit, debit=debit
+        ):
+            return cash_loss(u, etf, carry, credit, debit)
+
+        row.update(
+            General=score(feedback(signals, nets, etf)),
+            Legacy=score(general),
+            Virtual=score(feedback(signals, nets, etf, virtual=True)),
+            Whole=score(feedback(signals, nets, etf, whole=True)),
+            Rounded=score(np.round(delta)),
+            Delta=score(delta),
+        )
+        row["None"] = score(np.zeros(10))
+        grid = [
+            (a, w)
+            for a in (1.0, 0.9, 1.1, 0.8, 1.2, 0.7, 1.3, 0.6, 1.4, 0.5, 1.5)
+            for w in (0, 1, 2, 4, 8)
+        ]
+        row["candidates"] = {key: score(band(delta, etf, *key)) for key in grid}
+        row["ready"] = sum(r["end"] < j for r in entries) >= 60
+        for name, choices in [
+            ("Scaled", [k for k in grid if k[1] == 0]),
+            ("Band", [k for k in grid if k[0] == 1]),
+            ("Combined", grid),
+        ]:
+            row[name] = row["candidates"][pick(entries, j, choices)]
         entries.append(row)
     n = stop - start
+    ready = [r for r in entries if r["ready"]]
+    offset = ready[0]["index"]
+    test = [dict(r, index=r["index"] - offset) for r in ready]
     return {
         "hashes": hashes,
+        "diagnostics": diagnostics(entries),
+        "walk": {
+            "n": len(test),
+            "first": dates[start + offset].isoformat(),
+            "blocks": {
+                str(b): describe(
+                    test,
+                    n - offset,
+                    b,
+                    ("Delta", "Scaled", "Band", "Combined", "General"),
+                )
+                for b in (10, 20, 40, 60)
+            },
+        },
         "eligibleDays": n,
         "selected": selected,
         "missing": missing,

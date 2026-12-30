@@ -2,11 +2,11 @@
 
 [Interactive lab](https://deep-hedging-lab.vercel.app) · [Six-chapter overview](https://deep-hedging-lab.vercel.app/tour.html?quick=1) · [Full tour](https://deep-hedging-lab.vercel.app/tour.html) · [Reproduce](#reproduce)
 
-**When does a neural hedge beat a simpler rule after trading costs?** We sold a call in simulation and measured average loss in each strategy’s worst 5% of outcomes (CVaR 95%).
+**When is a neural hedge worth the trading cost?** We compare average losses in each strategy’s worst 5% of outcomes (CVaR 95%).
 
-- **Registered test.** On 100,000 new Merton paths, 20 networks trading together reduced tail loss by **0.66%** against a fixed-width jump hedge selected from 18 candidates.
-- **Stronger benchmark.** Neither group of 20 clearly beat an adaptive rule that knows the jump law. A separate Merton specialist beat it in a later exploratory test.
-- **Brazilian options.** With tighter prior quotes, all three classical rules had lower estimated tail loss at the five-session target. At expiry the differences remained uncertain. [Liquidity analysis](RESEARCH.md#b3-liquidity)
+- **One option.** On 100,000 fresh Merton paths, 20 networks cut tail loss by **0.66%** versus the registered fixed-band benchmark. An adaptive rule erased the clear lead. [Study](RESEARCH.md)
+- **Portfolios.** A locally scaled delta beat the frozen network in **23 of 36** simulations. Giving both sides a spending limit changed the ranking. [Budget tests](DESK.md#shared-cost-limits)
+- **Brazilian options.** On 322 spreads the network cut estimated tail loss by **R$3.24** versus delta. The interval includes zero. [Replay](https://deep-hedging-lab.vercel.app/desk.html#history)
 
 ## Can a hedge make losses worse?
 
@@ -31,9 +31,13 @@ Against delta, the generalist reduced both CVaR and mean trading cost in 12/18 s
 
 **What if each book gets its own calibration?** On separate simulations, a single multiplier chosen on validation paths beat the frozen generalist on CVaR in **23/36** comparisons. The network had lower mean trading costs in **30/36**. Only the multiplier was tuned per market, book and direction. [Results and paired intervals](DESK.md#per-book-delta)
 
+With both policies sized under the same validation cost limit, the generalist had lower test CVaR in **29, 30 and 22 of 36** comparisons at 50%, 75% and 100% of ordinary delta’s validation cost. Actual spending can exceed the cap. Separately, six independent ensembles of 20 networks changed the winner versus delta in one of 18 standard cases (Heston calendar). [Uncertainty across fits](DESK.md#repeated-training)
+
 ## Historical transfer to BOVA11 call spreads
 
-The frozen generalist scored R$287.11 versus R$290.22 for delta and R$423.49 without a hedge on 322 overlapping spreads. The estimated reduction versus delta was **R$3.11 per spread**, with a 95% interval of **−R$3.05 to +R$9.06** using 20-session blocks. Only 17 losses form each tail. All four block lengths leave the direction uncertain. This exploratory replay uses prior-session signals and closing quotes, with 37 delayed option exits. [Assumptions](DESK.md#historical-call-spread-replay) · [Interactive replay](https://deep-hedging-lab.vercel.app/desk.html#history)
+The frozen generalist scored R$286.98 versus R$290.22 for delta and R$423.49 without a hedge on 322 overlapping spreads. The estimated reduction versus delta was **R$3.24 per spread**, with a 95% interval of **−R$2.83 to +R$8.86** using 20-session blocks. Only 17 losses form each tail. All four block lengths leave the direction uncertain. This exploratory replay uses prior-session signals and closing quotes, with 37 delayed option exits. [Assumptions](DESK.md#historical-call-spread-replay) · [Interactive replay](https://deep-hedging-lab.vercel.app/desk.html#history)
+
+Each network now observes the shared ETF holding after fills. Rounding both hedges gives a R$3.48 gap. Dropping delayed exits gives R$2.84. Omitting one expiry at a time gives R$1.22–4.21. Both tails share 16 of 17 trades. On the 257 later entries with enough closed trades for calibration, differences against ordinary delta, scaled delta, a band and their combination all include zero at 20-session blocks.
 
 ## Does the volatility assumption matter?
 

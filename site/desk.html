@@ -69,13 +69,26 @@
 <label>Position direction<select id="scale-sign"><option value="standard">Standard</option><option value="inverse">Reversed</option></select></label>
 <div id="scaled" aria-live="polite"></div>
 <p class="hint">Change the market and book above. Each direction uses the same 20,000 test paths per market, separate from the transfer panel. Depth 40, sticky moneyness. USD per portfolio. <a href="data/scaled.json">Results</a></p>
+<h3>What if both have the same spending limit?</h3>
+<p>Each side picks a position size on separate validation paths. The limit is a fraction of ordinary delta’s average trading cost. Actual spending can exceed it on fresh paths.</p>
+<label>Validation limit<select id="cap-level"></select></label>
+<div id="caps" aria-live="polite"></div>
+<p class="hint">USD per book. * Test cost exceeded the validation limit. <a href="data/budget.json">All budgets</a></p>
+<h3>Does another training run change the answer?</h3>
+<div id="repeat"></div>
+<p class="hint">Standard positions only. Six independent groups of 20 networks share 4,096 test paths per market. The second interval also resamples the six groups. Both are exploratory. <a href="data/retrain.json">All runs</a></p>
 </section>
 <section class="card research" id="history">
 <div class="eyebrow">B3 · 2024–25 · historical replay</div>
 <h2>Did the generalist help on BOVA11?</h2>
-<p>We sold 100 calls near the ETF price and bought 100 at a higher strike. The frozen generalist and delta used prior-session signals. Closing quotes approximate trades.</p>
+<p>We sold 100 calls near the ETF price and bought 100 at a higher strike. The frozen generalist and delta used prior-session signals. Closing quotes approximate trades. After a missed trade, all networks use the position actually held.</p>
 <label>Resampling block<select id="history-block"></select></label>
 <div id="replay" aria-live="polite"></div>
+<h3>Give the rules time to learn</h3>
+<p>After 60 completed trades, we tune a delta multiplier, a no-trade band or both using only earlier closed positions. Compare all policies on the same later entries.</p>
+<div id="walk"></div>
+<h3>Does one expiry drive the result?</h3>
+<div id="sensitivity"></div>
 <p class="hint">BRL per spread. ETF cost is the mean half-spread expense on share trades. All losses include financing and option spreads. The 322 overlapping entries cover 24 expiries. Just 17 losses form each tail. The ETF hedge closes after ten sessions. Option exits were delayed in 37 cases. <a href="data/desk_history.json">Replay data</a></p>
 </section>
 </div>

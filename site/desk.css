@@ -62,9 +62,11 @@ tr.active{color:var(--good);background:color-mix(in srgb,var(--nn) 10%,transpare
 @media(max-width:420px){#ablation :is(th,td){padding-inline:1px;font-size:11px}}
 #pipeline-card{margin-top:18px}
 #history{scroll-margin-top:16px}
-#scale-sign,#history-block,#effect{width:100%;min-width:0;margin:8px 0}
-:is(#effects,#pipeline,#replay,#scaled) :is(td,th){white-space:normal}
+#cap-level,#scale-sign,#history-block,#effect{width:100%;min-width:0;margin:8px 0}
+:is(#effects,#pipeline,#replay,#scaled,#caps,#repeat,#walk,#sensitivity) :is(td,th){white-space:normal}
 @media(max-width:420px){
-  :is(#effects,#pipeline,#replay,#scaled) :is(td,th){padding-inline:1px;font-size:11px}
+  :is(#effects,#pipeline,#replay,#scaled,#caps,#repeat,#walk,#sensitivity) :is(td,th){padding-inline:1px;font-size:11px}
   #b3results :is(td,th){font-size:10px}
 }
+
+#sensitivity summary{cursor:pointer;color:var(--accent)}

@@ -1,6 +1,6 @@
 # Portfolio desk
 
-This is an exploratory simulation separate from the registered single-call study. The hedge experiment uses simulated order flow and a synthetic volatility surface. A separate calibration uses B3 quotes. The static interface reads [the generated snapshot](site/data/desk.json). It switches among existing runs and recomputes the stress panel for edited quantities. Editing the stress panel leaves the policy study fixed.
+This is an exploratory simulation separate from the registered single-call study. The hedge experiment uses simulated order flow and a synthetic volatility surface. Separate B3 studies calibrate surfaces and replay historical spreads. The static interface reads [the generated snapshot](site/data/desk.json). It switches among existing runs and recomputes the stress panel for edited quantities. Editing the stress panel leaves the policy study fixed.
 
 ## Build and run
 
@@ -15,6 +15,8 @@ PYTHONPATH=src .venv/bin/python scripts/desk_study.py
 PYTHONPATH=src .venv/bin/python scripts/desk_transfer.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_ablation.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_scaled.py
+PYTHONPATH=src:scripts .venv/bin/python scripts/desk_budget.py
+PYTHONPATH=src:scripts .venv/bin/python scripts/desk_retrain.py
 PYTHONPATH=src:scripts .venv/bin/python scripts/desk_pipeline.py
 .venv/bin/python scripts/serve.py
 ```
@@ -122,16 +124,50 @@ The export includes unadjusted percentile intervals on scaled minus generalist C
 
 * Screen 455 ETF sessions after a 22-session warm-up and reserving 24 sessions at the end. Pick at most one vertical spread per day from prior-session quotes. Require 10–24 sessions to a common expiry, at least five trades per leg, positive two-sided quotes, relative spread ≤30%, lower strike within 2% of ETF midpoint and width 1–5% of spot. Rank by distance to 15 sessions, then to ATM, then to 3% width, with deterministic contract tie-breaking. Of 325 signals, three lacked entry quotes.
 * Sell 100 lower-strike units at bid and buy 100 higher-strike units at ask. Rebalance fractional ETF shares on sessions 0–9 at the displayed sides. Both strategies use information through the previous close. Normalize spot to 100 at the signal before entry. Use 21-return ETF volatility annualized at 252 and clipped to 5–60% as the volatility state. Estimate each leg’s IV from the midpoint using a European approximation, zero distributions, session time and that day's annualized Selic. Carry the last valid IV or initialize from trailing volatility (121 fallbacks across 6,440 leg decisions). Compute Greeks on normalized prices and discounted strikes. No surface fit enters this test.
-* Accrue signed cash using realized daily Selic. The ETF midpoint falls back to the last trade. Suspend ETF trades on missing quotes, keeping virtual policy targets, and force ETF close at session 10 with a 1% half-spread fallback. There were 100 unavailable ETF quote observations including exits across overlapping windows. Close both calls on opposite sides at session 10 or the first later two-sided session. Remaining options after day 10 have no ETF hedge. At expiry approximate cash settlement using ETF close. Of 322 entries, 37 had delayed exits and 43 reached expiry including scheduled expiries. No queue, fees beyond spreads, stock borrow, early exercise, quote synchronization or guaranteed fills.
+* Accrue signed cash using realized daily Selic. The ETF midpoint falls back to the last trade. Suspend ETF trades on missing quotes, feeding the unchanged, executed ETF holding to all 20 networks at their next decision, and force ETF close at session 10 with a 1% half-spread fallback. There were 100 unavailable ETF quote observations including exits across overlapping windows. Close both calls on opposite sides at session 10 or the first later two-sided session. Remaining options after day 10 have no ETF hedge. At expiry approximate cash settlement using ETF close. Of 322 entries, 37 had delayed exits and 43 reached expiry including scheduled expiries. No queue, fees beyond spreads, stock borrow, early exercise, quote synchronization or guaranteed fills.
 * Report nominal BRL losses per 100-unit spread. Each CVaR averages 17 worst observations. Use a moving-block bootstrap by drawing consecutive eligible session indices, retaining empty dates and matching positions across policies. Each of 2,000 draws concatenates blocks to the calendar length and recomputes both tails. The 322 entries overlap and span only 24 expiries. Pointwise intervals condition on this sample, the execution proxy and training.
 
 | Hedge | CVaR 95% | Mean loss | Mean ETF spread cost |
 |---|---:|---:|---:|
 | None | 423.49 | 36.04 | 0.00 |
 | Delta | 290.22 | 46.22 | 4.64 |
-| Generalist | 287.11 | 45.24 | 4.57 |
+| Generalist | 286.98 | 45.42 | 4.59 |
 
-Delta minus generalist is R$3.11. The 95% intervals are [−2.57, 8.93], [−3.05, 9.06], [−3.77, 7.17] and [−4.00, 6.08] for blocks of 10, 20, 40 and 60 sessions. Both hedges increased mean loss relative to no hedge while reducing tail loss. The estimated difference between hedges remains uncertain.
+Delta minus generalist is R$3.24. The 95% intervals are [−2.45, 8.65], [−2.83, 8.86], [−3.63, 6.98] and [−3.76, 5.90] for blocks of 10, 20, 40 and 60 sessions. Both hedges increased mean loss versus no hedge.
+
+The previous replay averaged 20 independently evolving virtual targets (R$3.1086 gap). Sharing the mean virtual position gives R$3.2413. Feeding back the shared executed holding changes 36 entry losses and gives R$3.2378. We average network proposals before each fill. Simulated transfer panels retain their original independent virtual policies.
+
+Rounding both hedges to whole ETF units before fills gives R$3.48. Keeping the 285 on-time exits gives R$2.84, a hindsight diagnostic. Tails overlap on 16 trades. Omitting each of 24 expiries in turn and re-ranking losses yields R$1.22 to R$4.21. These sensitivity checks use the full replay as their starting point.
+
+#### Expanding calibration
+
+Starting 2024-06-24, each decision uses all earlier spreads closed strictly before the entry session, with at least 60 required. Minimize historical CVaR over multipliers 0.5–1.5 by 0.1 or half-widths 0, 1, 2, 4, 8 ETF units or their Cartesian product. Clamp the held position into the band around scaled delta when quotes permit. The code breaks ties in grid order. No parameter is fitted on open trades. The 257 common entries have 13 observations per tail. Gaps subtract the generalist. Block intervals resample realized results and hold the sequence of fitted rules fixed.
+
+| Policy | CVaR (BRL) | Mean loss | ETF cost | 95% gap interval, 20 sessions |
+|---|---:|---:|---:|---:|
+| Delta | 301.97 | 49.13 | 4.69 | −4.15 to 9.77 |
+| Scaled | 328.15 | 57.73 | 6.33 | −10.30 to 93.01 |
+| Band | 301.76 | 48.63 | 4.42 | −5.21 to 8.19 |
+| Combined | 321.10 | 57.45 | 6.09 | −25.97 to 90.93 |
+| Generalist | 298.42 | 48.44 | 4.64 | Reference |
+
+### Shared cost limits
+
+[Code](scripts/desk_budget.py) · [Results](site/data/budget.json). For each market, book and sign, both policies resize fixed target paths by 0 to 1.5 in steps of 0.05, clipped to ±200. Select minimum net CVaR under the same mean cost cap on 5,000 validation paths. Zero size guarantees feasibility. Freeze sizes on 20,000 fresh paths. Seeds 84000 and 85000 plus market index. Depth 40. Each market shares shocks across books and signs. The 1,000 paired percentile draws hold fits and sizes fixed. Caps constrain validation means only.
+
+| Cap vs validation delta | Lower generalist CVaR / 36 | Delta overruns | Generalist overruns | Intervals including zero |
+|---|---:|---:|---:|---:|
+| 50% | 29 | 20 | 1 | 3 |
+| 75% | 30 | 16 | 2 | 0 |
+| 100% | 22 | 15 | 0 | 2 |
+
+Both sides can resize here. The earlier one-sided calibration uses different test paths. The change in win counts cannot be attributed solely to the cap.
+
+### Repeated training
+
+[Code](scripts/desk_retrain.py) · [Results](site/data/retrain.json). Train six independent ensembles of 20 generalists with initialization seeds 72000–72119 and training sample seeds offset by 1000. Each group trades separately on the same 4,096 paths per market across six standard books. Compute delta CVaR minus each group’s CVaR, then average gaps. In 1,000 draws, resample whole paths together for every group and delta, rerank tails and compare the path-only interval with a crossed bootstrap that also resamples six whole ensembles with replacement. Groups share the same path draw. This estimates uncertainty in the mean across retrainings. Six groups give limited resolution for training variability.
+
+Only the Heston calendar changes winner across groups. Mean gap −$0.36, path-only interval [−0.84, 0.16], joint interval [−1.10, 0.33]. All new comparisons are exploratory with pointwise intervals.
 
 ### Matching and execution
 

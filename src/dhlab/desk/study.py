@@ -65,18 +65,20 @@ class Joint(nn.Module):
         self.general = general
         self.net = nn.Sequential(nn.Linear(7, 24), nn.Tanh(), nn.Linear(24, 2))
 
+    def step(self, a, prev):
+        adjustment, width = self.net(torch.cat([a, prev[:, None] / 100], 1)).unbind(1)
+        exposure = a[:, 2:5].abs().sum(1)
+        scale = (exposure / (1.0 if self.general else RAMP)).clamp(max=1.0)
+        target = -100 * a[:, 2] + 40 * scale * adjustment.tanh()
+        w = 15 * scale * width.sigmoid()
+        prev = prev.clamp(target - w, target + w).clamp(-LIMIT, LIMIT)
+        return prev
+
     def forward(self, x):
         prev = torch.zeros_like(x[:, 0, 0])
         path = []
         for a in x.unbind(1):
-            adjustment, width = self.net(torch.cat([a, prev[:, None] / 100], 1)).unbind(
-                1
-            )
-            exposure = a[:, 2:5].abs().sum(1)
-            scale = (exposure / (1.0 if self.general else RAMP)).clamp(max=1.0)
-            target = -100 * a[:, 2] + 40 * scale * adjustment.tanh()
-            w = 15 * scale * width.sigmoid()
-            prev = prev.clamp(target - w, target + w).clamp(-LIMIT, LIMIT)
+            prev = self.step(a, prev)
             path.append(prev)
         return torch.stack(path, 1)
 

@@ -414,3 +414,52 @@ def test_flex_surface_and_reference(monkeypatch):
             side,
         )
         np.testing.assert_allclose(reference(*args), bs(*args), atol=1e-10)
+
+
+def test_b3_actual_feedback_and_purge(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    from desk_history import band, feedback, pick
+
+    class Add:
+        def step(self, x, held):
+            return held + x[:, 0]
+
+    quotes = [(100, 99, 101), (100, 0, 0), (100, 99, 101)]
+    signals = [[1.4], [10.0], [1.4]]
+    assert feedback(signals, [Add()], quotes) == pytest.approx([1.4, 1.4, 2.8])
+    assert feedback(signals, [Add()], quotes, whole=True) == [1, 1, 2]
+    assert band([2, 10, 4], quotes, 1, 1) == [1, 1, 3]
+    grid = [(1, 0), (1, 1)]
+    past = {"end": 9, "candidates": {grid[0]: (1,), grid[1]: (0,)}}
+    late = {"end": 10, "candidates": {grid[0]: (0,), grid[1]: (100,)}}
+    assert pick([past] * 59 + [late], 10, grid) == grid[0]
+    assert pick([past] * 60 + [late], 10, grid) == grid[1]
+    assert pick([past] * 60 + [late], 11, grid) == grid[0]
+
+
+def test_research_samples():
+    root = Path(__file__).parents[1] / "site/data"
+    hist = json.loads((root / "desk_history.json").read_text())
+    d = hist["diagnostics"]
+    assert sum(v["General"] for v in d["expiries"].values()) == hist["tailCount"]
+    assert d["timelyN"] + hist["delayed"] == hist["entries"]
+    assert hist["walk"]["n"] <= hist["entries"] - 60
+    for r in hist["walk"]["blocks"].values():
+        for item in r.values():
+            assert item["gap"][0] == pytest.approx(item["risk"] - r["General"]["risk"])
+    runs = json.loads((root / "retrain.json").read_text())
+    caps = json.loads((root / "budget.json").read_text())
+    for m in MODELS:
+        for name, row in runs[m].items():
+            assert len(row["gaps"]) == 6
+            assert row["joint"][0] == pytest.approx(np.mean(row["gaps"]))
+            for side in ("standard", "inverse"):
+                for level in ("50", "75", "100"):
+                    x = caps[m][name][side][level]
+                    assert (
+                        max(x[k]["validation"] for k in ("Delta", "General"))
+                        <= x["cap"]
+                    )
+                    assert x["gap"][0] == pytest.approx(
+                        x["Delta"]["risk"] - x["General"]["risk"]
+                    )

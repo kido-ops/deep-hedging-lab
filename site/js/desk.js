@@ -89,6 +89,21 @@ function portfolio(data){
   const h=data.history.blocks[val("history-block")];
   html("replay",table(["Policy","CVaR","Mean loss","ETF cost"],Object.entries(h).map(([k,v])=>[k,f(v.risk),f(v.mean),f(v.etfCost)]))+
     `<p>Delta minus generalist: R$ ${f(h.Delta.gap[0])}. The 95% interval (${interval(h.Delta.gap)}) includes zero. The advantage remains uncertain.</p>`);
+  { const cap=data.caps[m][name][val("scale-sign")][val("cap-level")];
+  html("caps",`<p>${m} · ${name} · ${val("scale-sign")} · limit $${cap.cap.toFixed(3)}</p>`+
+    table(["Policy","Size ×","Cost","CVaR"],["Delta","General"].map(k=>{
+      const r=cap[k];return [k,f(r.a),r.cost.toFixed(3)+(r.cost>cap.cap?"*":""),f(r.risk)];
+    }))+`<p>Scaled delta minus scaled generalist, 95% interval: ${interval(cap.gap)} USD.</p>`);
+  const run=data.repeat[m][name];
+  html("repeat",`<p>${m} · ${name} · standard. Ordinary delta minus generalist in USD, one gap per group: ${run.gaps.map(x=>signed(x)).join(", ")}.</p>`+
+    table(["Resample","Mean gap","95% interval"],[["Paths",signed(run.paths[0]),interval(run.paths)],["Both",signed(run.joint[0]),interval(run.joint)]]));
+  const w=data.history.walk,d=data.history.diagnostics,ex=Object.entries(d.expiries);
+  html("walk",`<p>${w.n} spreads from ${w.first}. Positive gaps favor the network. Intervals use the selected block length.</p>`+
+    table(["Policy","CVaR","95% gap interval"],Object.entries(w.blocks[val("history-block")]).map(([k,v])=>[k,f(v.risk),k==="General"?"Reference":interval(v.gap)])));
+  const gaps=ex.map(([,v])=>v.gap);
+  html("sensitivity",`<p>Full sample · ${d.joint} of the 17 worst trades overlap. Omitting one expiry at a time puts the delta minus network gap between R$ ${f(Math.min(...gaps))} and R$ ${f(Math.max(...gaps))}. Whole shares give R$ ${f(d.whole)}. Keeping only the ${d.timelyN} timely exits gives R$ ${f(d.timely)}, a hindsight check.</p>`+
+    '<details><summary>Tail counts and gap without each expiry</summary>'+table(["Expiry","Delta","Net","Gap"],ex.map(([e,v])=>[e,v.Delta,v.General,f(v.gap)]))+'</details>');
+  }
   const pipe=data.pipeline;
   html("pipeline",`<p>${m} · ${pipe.system} ${pipe.machine}</p>`+table(["Backend","Median","P95","MiB"],Object.entries(pipe.results).map(([label,v])=>[label.replace("cpp","C++ ×"),f(v[m].totalMs["50"]),f(v[m].totalMs["95"]),v.rssMiB.toFixed(0)]))+
     table(["C++ ×4 stage","Median ms"],["Paths and marking","Network inference","Trading and scoring"].map((k,i)=>[k,f(pipe.results.cpp4[m].stageMedianMs[i])])));
@@ -148,6 +163,7 @@ function start(data){
   };
   el("exposure").oninput=ramps;
   ramps();
+  options("cap-level",[50,75,100],75,"%");
   options("history-block",[10,20,40,60],20," sessions");
   options("book-name",Object.keys(data.books),"Calendar");
   fetch("data/b3_svi.json").then(r=>r.json()).then(historical).catch(()=>html("b3results","B3 results unavailable."));
@@ -178,7 +194,7 @@ function start(data){
   el("desk").hidden=false;
   if(location.hash==="#history")el("history").scrollIntoView();
 }
-const files=["desk","transfer_books","ablation","effects","scaled","desk_history","pipeline"];
+const files=["desk","transfer_books","ablation","effects","scaled","desk_history","pipeline","budget","retrain"];
 Promise.all(files.map(key=>fetch("data/"+key+".json").then(r=>r.json())))
-  .then(([data,transferStudy,ablation,effects,scaled,history,pipeline])=>start({...data,transferStudy,ablation,effects,scaled,history,pipeline}))
+  .then(([data,transferStudy,ablation,effects,scaled,history,pipeline,caps,repeat])=>start({...data,transferStudy,ablation,effects,scaled,history,pipeline,caps,repeat}))
   .catch(e=>{el("loading").textContent="Could not load the study. "+e.message;});

@@ -59,18 +59,26 @@ function portfolio(data){
   html("intervals",table(["Comparator","Gap","95% interval"],Object.entries(row.ci).map(([name,c])=>[name,signed(c[0]),interval(c)])));
   const fits=[...row.fits].sort((a,b)=>a-b);
   const [a,b,w]=row.params["Linear band"];
-  html("fit-report",`Linear multiplies net delta by ${f(a)} and adds ${b} shares. Linear band allows a deviation of ${w} shares. Smile delta reprices the options after a small stock move. Individual fits ranged from ${usd(fits[0])} to ${usd(fits.at(-1))}, median ${usd((fits[9]+fits[10])/2)}. ${row.training ? "Mean individual CVaR "+usd(row.training.mean)+" (SD "+usd(row.training.sd)+"). Resampling training seeds gives a 95% interval of "+row.training.meanInterval.map(usd).join(" to ")+" for that mean on fixed test paths." : ""}`);
+  html("fit-report",`Linear scales net delta by ${f(a)} and offsets it by ${b} shares. Linear band adds a ±${w} share buffer. The offset and width shrink at low exposure. Smile delta reprices the options after a small stock move. Individual fits ranged from ${usd(fits[0])} to ${usd(fits.at(-1))}, median ${usd((fits[9]+fits[10])/2)}. ${row.training ? "Mean individual CVaR "+usd(row.training.mean)+" (SD "+usd(row.training.sd)+"). Resampling training seeds gives a 95% interval of "+row.training.meanInterval.map(usd).join(" to ")+" for that mean on fixed test paths." : ""}`);
   const m=val("market"), sample=val("book-sample");
-  const books=data.transferStudy.markets[m], fresh=sample==="fresh";
-  const book=books[val("book-name")][sample];
+  const books=data.transferStudy.markets[m], fresh=sample!=="audit";
+  const name=val("book-name");
+  const book=books[name][sample];
+  const ab=data.ablation.markets[m][name];
+  html("ablation", table(["Training","Ramp","CVaR","Mean cost"],Object.entries(ab).map(([label,v])=>[...label.split(" "),usd(v.risk),usd(v.cost)])));
+  html("ab-context",m+" · "+name+" · standard positions. Change the market or book above. Fixed depth 40, sticky moneyness and 20,000 paths. This panel is independent of the sample switch.");
   const selected=fresh?"General":"Joint net";
-  html("transfer-intro",m+" · In all three markets the original ensemble increased tail loss on calendars and butterflies versus no hedge. Each sample uses 20,000 shared paths per market and sticky moneyness.");
+  html("transfer-intro",m+" · "+(sample==="inverse"?"Every option position changes sign. This sample uses a different path seed.":"Compare hedges on the same six test books.")+" Each sample uses 20,000 shared paths per market and sticky moneyness.");
+  const scores=Object.values(books).map(r=>r[sample]);
+  const wins=(v,metric)=>v[metric][selected]<v[metric]["Net delta"];
+  const count=fn=>scores.filter(fn).length;
+  html("win-count",selected+" vs delta · lower CVaR on "+count(v=>wins(v,"risk"))+"/6 books, lower mean cost on "+count(v=>wins(v,"cost"))+"/6, both on "+count(v=>wins(v,"risk")&&wins(v,"cost"))+"/6. Results share paths.");
   html("transfer",table(["Book","None","Delta",fresh?"General":"Joint"],Object.entries(books).map(([name,r])=>[name,...["Unhedged","Net delta",selected].map(k=>f(r[sample].risk[k]))]),val("book-name")));
   const ci=book.intervals;
   const vs=fresh?ci.againstGeneral:ci;
   const gaps=["Unhedged","Net delta"].map(k=>[k,signed(vs[k][0]),interval(vs[k])]);
   if(fresh)gaps.push(["Joint net",signed(-ci.General[0]),interval([0,-ci.General[2],-ci.General[1]])]);
-  html("book-detail",table(["Policy","CVaR"],Object.entries(book.risk).map(([name,v])=>[name,usd(v)]),selected)+table(["Gap vs "+(fresh?"General":"Joint"),"USD","95% interval"],gaps));
+  html("book-detail",table(["Policy","CVaR","Mean cost"],Object.entries(book.risk).map(([name,v])=>[name,usd(v),"$"+book.cost[name].toFixed(3)]),selected)+table(["Gap vs "+(fresh?"General":"Joint"),"USD","95% interval"],gaps));
   const order=row.test["Delta + vega"];
   html("blocked",table(["Test paths","Count"],[["Incomplete sale at least once",order.partial],["Inventory at close",order.residual]]));
   const saving=1-row.test["Net delta"].cost/row.test.Separate.cost;
@@ -119,6 +127,13 @@ function historical({snapshots}){
   show();
 }
 function start(data){
+  const ramps=()=>{
+    const e=Number(val("exposure"));
+    el("ex-value").textContent=e.toFixed(3);
+    html("ramps",table(["Ramp","Adjustment kept"],[["Narrow",pct(Math.min(1,e/0.1))],["Broad",pct(e)]]));
+  };
+  el("exposure").oninput=ramps;
+  ramps();
   options("book-name",Object.keys(data.books),"Calendar");
   fetch("data/b3_svi.json").then(r=>r.json()).then(historical).catch(()=>html("b3results","B3 results unavailable."));
   options("budget",Object.keys(data.cases["Merton-moneyness"]["40"].choices).map(Number).sort((a,b)=>a-b),2," USD");
@@ -147,4 +162,4 @@ function start(data){
   el("loading").hidden=true;
   el("desk").hidden=false;
 }
-Promise.all(["desk","transfer_books"].map(key=>fetch("data/"+key+".json").then(r=>r.json()))).then(([data,transferStudy])=>start({...data,transferStudy})).catch(e=>{el("loading").textContent="Could not load the study. "+e.message;});
+Promise.all(["desk","transfer_books","ablation"].map(key=>fetch("data/"+key+".json").then(r=>r.json()))).then(([data,transferStudy,ablation])=>start({...data,transferStudy,ablation})).catch(e=>{el("loading").textContent="Could not load the study. "+e.message;});

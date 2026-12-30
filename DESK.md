@@ -13,10 +13,11 @@ python3.12 -m venv .venv
 .venv/bin/python -m pytest -q
 PYTHONPATH=src .venv/bin/python scripts/desk_study.py
 PYTHONPATH=src .venv/bin/python scripts/desk_transfer.py
+PYTHONPATH=src:scripts .venv/bin/python scripts/desk_ablation.py
 .venv/bin/python scripts/serve.py
 ```
 
-Open http://localhost:5217/desk.html. The site works from the checked-in snapshot even without compiling. Without a native build, pytest skips the desk module. CI builds it before testing. The two scripts regenerate site/data/desk.json and site/data/transfer_books.json respectively. Timings and memory are hardware-dependent. Each JSON contains 20 fits, outside the original inventory of .pt checkpoints.
+Open http://localhost:5217/desk.html. The site works from the checked-in snapshot even without compiling. Without a native build, pytest skips the desk module. CI builds it before testing. The three study scripts regenerate desk.json, transfer_books.json and ablation.json under site/data. The first two snapshots each contain 20 fits outside the original inventory of .pt checkpoints. The ablation exports scores only. Timings and memory are hardware-dependent.
 
 ## Experiment
 
@@ -44,8 +45,8 @@ For GBM, Merton and Heston in order, use seeds 82000–82002 for validation and 
 
 The [earlier snapshot](https://github.com/kido-ops/deep-hedging-lab/tree/2147d88) used one fit. This revision replaces only the exploratory desk. The single-call experiments retain their original samples. The desk uses a new validation and test split after inspecting the previous study.
 
-* Linear targets −a × book delta + b, clipped to ±200. Select a from 0.60 to 1.40 in steps of 0.05 and b from −16 to +16 in steps of two shares by validation CVaR per market, depth and smile. A nonzero intercept introduces directional exposure. The market label is known to the tuner.
-* Linear band holds the fitted centre rule fixed and searches the same 11 positive widths as the delta bands. In a preliminary validation run allowing zero, all 18 settings chose zero. Zero remains available as Linear. The separate band entry shows the best strictly positive width. This is a two-stage search.
+* Linear targets −a × book delta + b × narrow ramp, clipped to ±200. Select a from 0.60 to 1.40 in steps of 0.05 and b from −16 to +16 in steps of two shares by validation CVaR per market, depth and smile. A nonzero intercept introduces directional exposure. The market label is known to the tuner.
+* Linear band scales its radius by the same narrow ramp, holds the fitted centre rule fixed and searches the same 11 positive widths as the delta bands. In a preliminary validation run allowing zero, all 18 settings chose zero. Zero remains available as Linear. The separate band entry shows the best strictly positive width. This is a two-stage search.
 * Smile delta uses the central difference of full marks at spot ±0.01 with volatility state fixed. Sticky strike gives a numerical control against frozen-IV delta. Heston variance shocks remain unhedged.
 * Cross five initialization seeds (320–324) with four data and minibatch seeds (340–343). Path seed = 10000 + 10 × data seed + market index starting at zero. Average the 20 positions before execution. Individual scores, descriptive SD, marginal seed means and a 5,000-draw crossed bootstrap of the mean individual CVaR appear under `fits` and `training`. Resample both axes independently with replacement on fixed test paths. With only four data seeds this is a sensitivity check. It does not estimate uncertainty of the ensemble.
 * For each paired gap, resample whole paths with replacement 1,000 times and rerank losses separately. Report 2.5% and 97.5% percentiles for comparator minus ensemble. These pointwise intervals condition on training and validation, without multiplicity correction.
@@ -53,22 +54,41 @@ The [earlier snapshot](https://github.com/kido-ops/deep-hedging-lab/tree/2147d88
 
 ### What failed on transfer?
 
-The original policy could open 1.57 shares against an empty portfolio. Both networks now multiply the centre correction and band radius by zero when delta, gamma and vega all vanish. Linear rules also suppress the intercept and reset inventory there. This guard handles the empty book and cancelling positions. It does not guarantee that hedging always reduces risk.
+In the [previous version](https://github.com/kido-ops/deep-hedging-lab/tree/5728a85), a millionth of the base book could trigger a 1.57-share opening position in the single-book model. Let E = |delta|/100 + |gamma|/10 + |vega|/1500 using vega per unit volatility. Both models multiply the centre correction and band radius by min(1, E / threshold). The original model uses a narrow transition with threshold 0.1 and the generalist uses 1.0. The linear intercept and its band radius use the narrow transition. These fixed heuristic thresholds ensure continuity even with prior inventory. They do not guarantee proportional positions at every size. Three zero Greeks do not rule out higher-order risk.
+
+At one millionth scale the Merton opening positions are now 0.000046 shares (single-book), −0.000167 (linear) and 0.000019 (generalist). They vanish at zero. All desk scores were regenerated, including the original transfer sample. The original name refers to the single-book architecture with the updated guard.
 
 On the original transfer paths, the single-book ensemble lost more than an unhedged portfolio in six cases. These were identified after inspecting results. CVaR gaps below are unhedged minus ensemble, with 1,000 paired draws. Negative favors staying flat.
 
 | Market | Book | No hedge | Net delta | Original | Gap [95% interval] |
 |---|---|---:|---:|---:|---:|
 | GBM | Calendar | 56.26 | 18.03 | 63.90 | -7.64 [-8.28, -6.98] |
-| GBM | Butterfly | 20.89 | 5.80 | 22.41 | -1.52 [-2.05, -0.99] |
+| GBM | Butterfly | 20.89 | 5.80 | 22.19 | -1.30 [-1.82, -0.74] |
 | Merton | Calendar | 69.68 | 52.63 | 93.43 | -23.75 [-25.26, -22.17] |
-| Merton | Butterfly | 23.88 | 18.73 | 36.03 | -12.15 [-13.13, -11.18] |
+| Merton | Butterfly | 23.88 | 18.73 | 35.57 | -11.68 [-12.66, -10.71] |
 | Heston | Calendar | 56.61 | 18.06 | 66.68 | -10.07 [-10.88, -9.24] |
-| Heston | Butterfly | 19.73 | 9.60 | 29.15 | -9.41 [-9.98, -8.85] |
+| Heston | Butterfly | 19.73 | 9.60 | 28.93 | -9.20 [-9.78, -8.63] |
 
-[Transfer script](scripts/desk_transfer.py) verifies the original risk numbers against the saved snapshot. Then it compares both ensembles on new seeds 94000–94002. Depth 40, sticky moneyness, 20,000 paths per market shared across books. The [export](site/data/transfer_books.json) includes both samples, all scores, paired intervals and generalist weights. Interval seeds equal the sample seed plus 100. These are exploratory, conditional on fits.
+[Transfer script](scripts/desk_transfer.py) verifies the original risk numbers against the saved snapshot. Then it compares both ensembles on seeds 94000–94002 and repeats with all option quantities negated on seeds 95000–95002. These two samples already appeared in an exploratory review. Different paths mean changes across samples cannot isolate the effect of reversing signs. Depth 40, sticky moneyness, 20,000 paths per market shared across books. The [export](site/data/transfer_books.json) includes all three samples, mean trading costs, all scores, paired intervals and generalist weights. Interval seeds equal the sample seed plus 100. These are exploratory, conditional on fits.
 
 The generalist crosses the same five initialization seeds and four data seeds. Each data seed generates one empty book and seven each of single options, verticals and opposite-side two-strike positions. Positions have signed sizes 25, 55 or 90. No test book is used for training. Each book gets 512 paths per market with seed 200000 + 1000 × data seed + 100 × market index + book index. Each of 300 Adam steps samples a book and market uniformly and resamples 512 paths from that group. The generalist scales the band radius and centre correction by min(1, |delta|/100 + |gamma|/10 + |vega|/1500), using vega per unit of volatility. This is a heuristic. Changing the guard, training mix and batching together prevents attributing results to one change.
+
+### Matched training study
+
+[Script](scripts/desk_ablation.py) · [Aggregate scores](site/data/ablation.json)
+
+Cross one training composition versus varied books with a narrow versus broad exposure transition. Each cell has 20 fits with the same five initializations and four data seeds, using identical market shocks and minibatch indices. The single-book arm replaces each of the 21 nonempty training slots by the original book. Both arms include one empty slot. Each fit uses 33,792 paths (22 × 512 × 3) and 300 Adam updates of 512 draws from one market and slot per update. The broad mixed arm reproduces the generalist recipe. The matched single-book arms use this same budget and batching instead of the original 12,288-path recipe.
+
+Average positions across fits before trading. Compare 20,000 test paths per market, seeds 96000–96002, shared across six standard books, depth 40 and sticky moneyness. Lower CVaR is better. Counts compare point estimates on shared paths, without inference about independent trials. The four cells isolate training mix at each ramp and ramp at each mix. No test scores select a model.
+
+| Change at fixed budget | Lower CVaR (GBM / Merton / Heston) | Lower mean cost |
+|---|---|---:|
+| Single to mixed, narrow | 5 / 5 / 5 | 9/18 |
+| Single to mixed, broad | 5 / 5 / 5 | 8/18 |
+| Narrow to broad, single | 4 / 6 / 6 | 8/18 |
+| Narrow to broad, mixed | 3 / 5 / 6 | 3/18 |
+
+Each market has six books. For mixed training, widening the transition reduced tail loss in 14 of 18 cases but lowered cost in just three. The controls indicate that both changes can help, with different costs. The study does not establish the best threshold or measure training uncertainty.
 
 ### Matching and execution
 
@@ -94,7 +114,7 @@ Use the [B3 and Selic downloads](FOLLOWUP.md#reproduction), then run `PYTHONPATH
 
 Require at least 12 strikes per expiry. Hold out the third and every fourth subsequent strike in ascending order. Move an endpoint holdout one position inward so linear interpolation always has neighbors. Across 117 weekly slices we used 1,498 fitting and 476 held-out observations. Baselines are the training mean IV, piecewise linear IV in log-forward moneyness and raw SVI fitted separately by expiry. Only the constrained curve is intended to satisfy both shape restrictions. Raw parameters remain available for audit.
 
-**Shape restrictions.** Fit one raw SVI shape per date with common b, ρ, m and σ. Search a grid of centres, widths and correlations. Estimate the common slope by within-expiry least squares, try 21 shrinkage factors and floor the expiry intercepts before taking a running maximum. Choose the lowest training total-variance error in this menu. Nondecreasing intercepts order total variance for all log strikes.
+**Shape restrictions.** Fit one raw SVI shape per date with common b, ρ, m and σ. Search a grid of centres, widths and correlations. Estimate the common slope by within-expiry least squares, try 21 shrinkage factors and solve weighted isotonic regression for the expiry intercepts with one common lower bound. Choose the lowest training total-variance error in this menu. For fixed shape, the intercept targets are mean observed total variance minus mean shape contribution within each expiry. Weights are training strike counts. The min-max formula pools adjacent weighted means before clipping to the common floor. This minimizes the conditional training sum of squares under monotonicity. Nondecreasing intercepts order total variance for all log strikes. The old running maximum scored 4.19 points on the same weekly holdouts. The revised 4.17 remains worse than interpolation.
 
 Let B = b(1 + |ρ|). Require B < 2 and a > max(|m|B, B²/(1 − B²/4)). Since w ≥ a, |w′| ≤ B, w″ ≥ 0 and w − k w′ ≥ a − |m|B, the density factor (1 − k w′/(2w))² − w′²(1/w + 1/4)/4 + w″/2 is positive. These are conservative sufficient restrictions on fitted expiries. The simulator still uses its own synthetic surface.
 
@@ -103,7 +123,7 @@ On a common grid of 2,001 log strikes from −0.20 to 0.20, including extrapolat
 | Weekly held-out IV | Pooled RMSE in vol points |
 |---|---:|
 | Raw SVI | 2.51 |
-| Restricted SVI | 4.19 |
+| Restricted SVI | 4.17 |
 | Linear interpolation | 2.67 |
 | Flat | 4.83 |
 

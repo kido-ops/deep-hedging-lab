@@ -61,8 +61,18 @@ def main():
         for name, book in source["books"].items():
             legs = np.vstack([book, LEGS[-1]])
             rows = {}
-            for sample, seed in [("audit", 84000), ("fresh", 94000)]:
-                d = dataset(m, 20000, seed + i, p, legs=legs)
+            for sample, seed in [
+                ("audit", 84000),
+                ("fresh", 94000),
+                ("inverse", 95000),
+            ]:
+                d = dataset(
+                    m,
+                    20000,
+                    seed + i,
+                    p,
+                    legs=legs * [1, 1, 1, -1 if sample == "inverse" else 1],
+                )
                 target = -d["book"][:, :-1, 1:2]
                 policies = {
                     "Joint net": predictions(d, original).mean(0)[:, :, None],
@@ -70,7 +80,7 @@ def main():
                     "Unhedged": np.zeros_like(target),
                     "Linear": linear(d, *cfg),
                 }
-                if sample == "fresh":
+                if sample != "audit":
                     policies["General"] = predictions(d, general).mean(0)[:, :, None]
                 results = {k: evaluate(d, u, None, 40) for k, u in policies.items()}
                 losses = {k: v[1] for k, v in results.items()}
@@ -94,6 +104,7 @@ def main():
                 rows[sample] = {
                     "risk": {k: v[0]["risk"] for k, v in results.items()},
                     "intervals": ci,
+                    "cost": {k: v[0]["cost"] for k, v in results.items()},
                 }
             out["markets"][m][name] = rows
             print(m, name, flush=True)

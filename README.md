@@ -17,13 +17,21 @@
 | Held-out book | GBM | Merton | Heston |
 |---|---:|---:|---:|
 | Calendar | 56.26 → 63.90 | 69.68 → 93.43 | 56.61 → 66.68 |
-| Butterfly | 20.89 → 22.41 | 23.88 → 36.03 | 19.73 → 29.15 |
+| Butterfly | 20.89 → 22.19 | 23.88 → 35.57 | 19.73 → 28.93 |
 
-**What changed?** Both policies now close stock exposure when all three book Greeks vanish. A second 20-network ensemble trained on varied books also scales its adjustment with exposure. On fresh paths it had lower tail loss than no hedge in 18/18 comparisons, net delta in 12/18 and the original ensemble in 15/18. These exploratory counts share paths across books. The training mix and architecture changed together.
+**Near zero exposure**, neural corrections and linear offsets now shrink continuously. The generalist trains on varied books and tapers earlier. It reduced CVaR versus no hedge in 18/18 standard comparisons. Its performance against net delta depends on the market.
+
+| Market | Standard · lower CVaR | Lower cost | Reversed · lower CVaR | Lower cost |
+|---|---:|---:|---:|---:|
+| GBM | 1/6 | 6/6 | 4/6 | 5/6 |
+| Merton | 6/6 | 6/6 | 4/6 | 5/6 |
+| Heston | 5/6 | 6/6 | 4/6 | 6/6 |
+
+Against delta, the generalist reduced both CVaR and mean trading cost in 12/18 standard and 10/18 reversed comparisons. Reversal flips every option position and uses different test paths. These exploratory comparisons share paths within each market. In a separate [80-fit controlled experiment](DESK.md#matched-training-study), varied training reduced tail loss in 15/18 comparisons at each of two exposure settings.
 
 ## Does the volatility assumption matter?
 
-On the original book, the linear benchmark scales net delta and adds a constant. Below, positive numbers favor the original ensemble. Each gap is linear minus ensemble CVaR in USD with a paired 95% interval. Depth is 40 shares per level.
+On the original book, the linear benchmark scales net delta and tapers its offset near zero exposure. Below, positive numbers favor the original ensemble. Each gap is linear minus ensemble CVaR in USD with a paired 95% interval. Depth is 40 shares per level.
 
 | Market | Smile follows moneyness | Smile stays at strike |
 |---|---:|---:|
@@ -35,7 +43,20 @@ The Heston advantage disappears when the smile stays at strike. The desk compare
 
 ## Brazilian volatility curves
 
-On 105 weekly BOVA11 dates in 2024–25, 93 had eligible curves. Independent SVI fits failed convexity checks on 54 of 117 curves and calendar checks on 22 of 24 adjacent pairs. The constrained fit passed both checks at a cost. Its error on 476 reserved strikes was **4.19 volatility points**, versus 2.51 for raw SVI, 2.67 for linear interpolation and 4.83 for flat volatility. This separate check measures same-day interpolation. The desk still uses synthetic quotes. [Calibration](DESK.md#empirical-volatility-check)
+On 105 weekly BOVA11 dates in 2024–25, 93 had eligible curves. Independent SVI fits failed convexity checks on 54 of 117 curves and calendar checks on 22 of 24 adjacent pairs. The constrained fit passed both checks at a cost. Its error on 476 reserved strikes was **4.17 volatility points** with weighted isotonic regression, versus 2.51 for raw SVI, 2.67 for linear interpolation and 4.83 for flat volatility. This separate check measures same-day interpolation. The desk still uses synthetic quotes. [Calibration](DESK.md#empirical-volatility-check)
+
+## How the portfolio desk works
+
+```mermaid
+flowchart LR
+  A["C++17 · simulated paths"] --> B["Portfolio prices and Greeks"]
+  B --> C["PyTorch and classical hedges"]
+  C --> D["Order fills and costs"]
+  D --> E["CVaR and paired intervals"]
+  E --> F["JSON → interactive desk"]
+  G["B3 quotes + Selic"] --> H["Separate SVI check"]
+  H --> F
+```
 
 ## Reproduce
 

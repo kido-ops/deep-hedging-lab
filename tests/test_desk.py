@@ -137,6 +137,7 @@ def test_paired_tail_shift_and_band():
     np.testing.assert_allclose(result["offset"], [2, 2, 2])
     book = np.zeros((1, 4, 4))
     book[0, :3, 1] = [-10, -9, -1]
+    book[0, :3, 2] = 2  # Keep the full width throughout this projection test.
     np.testing.assert_allclose(linear({"book": book}, 1, 0, 2).ravel(), [8, 8, 3])
 
 
@@ -242,3 +243,75 @@ def test_generalist_export_and_audit():
                 assert t["intervals"]["againstGeneral"][k][0] == pytest.approx(
                     t["risk"][k] - t["risk"]["General"]
                 )
+
+
+def test_continuity_when_inventory_is_nonzero():
+    import torch
+
+    from dhlab.desk.study import Joint, linear
+
+    # The second decision must shed prior inventory even at tiny nonzero risk.
+    x = torch.ones(2, 2, 6)
+    x[:, 1, 2:5] = torch.tensor([[1e-9] * 3, [-1e-9] * 3])
+    for broad in (False, True):
+        net = Joint(general=broad)
+        with torch.no_grad():
+            net.net[-1].bias.fill_(3.0)
+        pos = net(x)
+        assert (pos[:, 0].abs() > 1).all()
+        assert (pos[:, 1].abs() < 2e-6).all()
+    book = np.zeros((2, 3, 4))
+    book[:, 0, 1] = 100
+    book[:, 1, 1] = [1e-9, -1e-9]
+    for width in (0, 12):
+        assert np.abs(linear({"book": book}, 1, -10, width)[:, 1]).max() < 1e-7
+
+
+def test_isotonic_weighted_projection(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    from desk_b3 import isotonic
+
+    values = np.array([[4.0, 0.0, 5.0], [2.0, 2.0, 3.0], [7.0, 4.0, 1.0]])
+    out = isotonic(values, [1, 3, 1], np.array([0.0, 1.0, 0.0]))
+    np.testing.assert_allclose(out, [[2.5, 1, 3], [2.5, 2, 3], [7, 4, 3]])
+    np.testing.assert_allclose(isotonic([0.04, 0.02], [1, 1], 0), [0.03, 0.03])
+    with pytest.raises(ValueError):
+        isotonic([1, 2], [1, 0], 0)
+
+
+def test_matched_budget(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    from desk_ablation import design
+
+    from dhlab.desk.market import LEGS
+
+    for seed in range(340, 344):
+        fixed, mixed = design(seed, False), design(seed, True)
+        assert len(fixed) == len(mixed) == 22
+        np.testing.assert_array_equal(fixed[0], mixed[0])
+        assert all(np.array_equal(legs, LEGS) for legs in fixed[1:])
+        assert all(np.any(legs[:-1, 3]) for legs in mixed[1:])
+
+
+def test_sign_reversal_execution_cost_and_study_exports():
+    mid = np.array([[100.0, 102.0, 98.0]])
+    u = np.array([[[13.0], [-2.0]]])
+    gain, cost, _ = realized(mid, u, 10)
+    reverse, fees, _ = realized(mid, -u, 10)
+    np.testing.assert_allclose(gain, -reverse)
+    np.testing.assert_allclose(cost, fees)
+    folder = Path(__file__).parents[1] / "site/data"
+    ab = json.loads((folder / "ablation.json").read_text())
+    tr = json.loads((folder / "transfer_books.json").read_text())
+    assert ab["seeds"] == tr["seeds"]
+    for m, rows in tr["markets"].items():
+        for name, tests in rows.items():
+            assert len(ab["markets"][m][name]) == 4
+            for key in ["fresh", "inverse"]:
+                t = tests[key]
+                assert t["cost"]["Unhedged"] == 0
+                assert set(t["cost"]) == set(t["risk"])
+                assert min(t["cost"].values()) >= 0
+                assert t["intervals"]["againstGeneral"]["Net delta"][
+                    0
+                ] == pytest.approx(t["risk"]["Net delta"] - t["risk"]["General"])

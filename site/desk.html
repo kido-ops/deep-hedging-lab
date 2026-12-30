@@ -53,11 +53,29 @@
 <div class="eyebrow">Transfer · fixed depth 40</div>
 <h2>What changes on a new book?</h2>
 <p id="transfer-intro"></p>
-<label>Sample<select id="book-sample"><option value="fresh">New test · two ensembles</option><option value="audit">Original test · one ensemble</option></select></label>
+<label>Sample<select id="book-sample"><option value="fresh">Standard positions</option><option value="inverse">Reversed positions</option><option value="audit">Earlier paths · single book</option></select></label>
 <div id="transfer"></div>
+<p class="hint" id="win-count"></p>
 <label>Inspect a book<select id="book-name"></select></label>
 <div id="book-detail"></div>
-<p class="hint">CVaR in USD. Joint trained on the original portfolio. General trained on varied positions. Gaps subtract the indicated ensemble from each baseline. Positive favors the ensemble. Intervals are pointwise and hold training fixed. <a href="data/transfer_books.json">Data and weights</a></p>
+<p class="hint">CVaR includes trading costs. Mean cost is shown separately in USD. Joint trained on the original portfolio. General trained on varied positions. Gaps subtract the indicated ensemble from each baseline. Positive favors the ensemble. Intervals are pointwise and hold training fixed. <a href="data/transfer_books.json">Data and weights</a></p>
+</section>
+</div>
+<div class="pair">
+<section class="card">
+<div class="eyebrow">Controlled experiment · 80 fits</div>
+<h2>Which change helped?</h2>
+<p>We changed the training books and how fast the hedge adjustment fades as exposure approaches zero. Each row uses the same simulation budget. All four ensembles share the same test paths. Varied training lowered tail loss in 15 of 18 comparisons at each exposure setting.</p>
+<div id="ablation"></div><p id="ab-context" class="hint"></p>
+<p class="hint">Single repeats the original portfolio. Mixed varies the positions. Both include the same empty control. A broad ramp reduces adjustments over a wider range of exposures. <a href="data/ablation.json">All results</a></p>
+</section>
+<section class="card">
+<div class="eyebrow">Exposure control</div>
+<h2>As the book shrinks</h2>
+<p>A nearly empty portfolio used to trigger trades of several shares. Now the adjustment, the linear rule’s intercept and the trading band all shrink continuously.</p>
+<label>Normalized exposure <output id="ex-value"></output><input id="exposure" type="range" min="0" max="1" step="0.001" value="0.05"></label>
+<div id="ramps"></div>
+<p class="hint">The percentages show how much of the adjustment remains. Exposure adds the absolute values of scaled delta, gamma and vega. This illustration changes no backtest results.</p>
 </section>
 </div>
 <div class="pair">
@@ -82,7 +100,7 @@
 <section class="card">
 <div class="eyebrow">B3 · BOVA11 calls</div>
 <h2>Does a smile fit real quotes?</h2>
-<p>Across 105 weekly dates, 93 had enough data. On 476 held-out strikes the constrained curve had higher error than linear interpolation. The original fits violated convexity on 54 of 117 curves and calendar order on 22 of 24 expiry pairs. The restricted fits passed both checks.</p>
+<p>Across 105 weekly dates, 93 had enough data. On 476 held-out strikes the constrained curve had higher error than linear interpolation. The original fits violated convexity on 54 of 117 curves and calendar order on 22 of 24 expiry pairs. The restricted fits passed both checks. Weighted isotonic regression orders the expiry levels and reduced pooled error from 4.19 to 4.17 points.</p>
 <div id="pooled"></div><label>Trading date<select id="b3date"></select></label>
 <div id="b3results"></div>
 <p class="hint">Root mean squared error in volatility points. Lower is better. Raw fits each expiry separately. Restricted shares a shape across expiries. Linear interpolates between strikes. Flat uses mean volatility. Closing bid and ask midpoints, flat Selic and zero distributions assumed. Same-day interpolation only. The simulator above still uses synthetic prices. <a href="data/b3_svi.json">Fitted curves</a></p>

@@ -9,6 +9,7 @@ from .market import LEGS, _native, mark, shocks
 
 MODELS = ("GBM", "Merton", "Heston")
 LIMIT = 200.0
+RAMP = 0.1  # normalized Greek exposure at which the narrow ramp saturates
 WIDTHS = (0, 1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64)
 DEPTHS = (10, 40, 100)
 
@@ -59,9 +60,7 @@ class Joint(nn.Module):
                 1
             )
             exposure = a[:, 2:5].abs().sum(1)
-            scale = (
-                exposure.clamp(max=1.0) if self.general else (exposure > 0).to(x.dtype)
-            )
+            scale = (exposure / (1.0 if self.general else RAMP)).clamp(max=1.0)
             target = -100 * a[:, 2] + 40 * scale * adjustment.tanh()
             w = 15 * scale * width.sigmoid()
             prev = prev.clamp(target - w, target + w).clamp(-LIMIT, LIMIT)
@@ -69,7 +68,7 @@ class Joint(nn.Module):
         return torch.stack(path, 1)
 
 
-def fit(params, seed=314, sample=314, books=None):
+def fit(params, seed=314, sample=314, books=None, *, broad=None):
     torch.manual_seed(seed)
     rng = np.random.default_rng(sample)
     data = (
@@ -88,7 +87,7 @@ def fit(params, seed=314, sample=314, books=None):
         torch.tensor(np.concatenate([r[key] for r in data]), dtype=torch.float32)
         for key in ("features", "spot", "book")
     ]
-    net = Joint(general=books is not None)
+    net = Joint(general=(books is not None) if broad is None else broad)
     opt = torch.optim.Adam(net.parameters(), lr=0.004)
     for _ in range(300):
         # Each batch estimates one book's tail, so large books cannot occupy every tail.
@@ -172,12 +171,14 @@ def tail(loss):
 
 
 def linear(d, a, b, w=0):
-    active = np.any(d["book"][:, :-1, 1:] != 0, axis=2)
+    greeks = d["book"][:, :-1, 1:]
+    exposure = np.abs(greeks / [100.0, 10.0, 1500.0]).sum(axis=2)
+    active = np.minimum(1.0, exposure / RAMP)
     x = -a * d["book"][:, :-1, 1] + b * active
     if w:
         prev = np.zeros(len(x))
         for col, live in zip(x.T, active.T):
-            prev = prev.clip(col - w, col + w).clip(-LIMIT, LIMIT) * live
+            prev = prev.clip(col - w * live, col + w * live).clip(-LIMIT, LIMIT)
             col[:] = prev
     return x.clip(-LIMIT, LIMIT)[:, :, None]
 

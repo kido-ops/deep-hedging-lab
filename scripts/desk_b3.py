@@ -57,6 +57,28 @@ def fit_slice(x, y):
     return [v[j] for v in [a, b, rho, m, w]]
 
 
+def isotonic(values, weights, floor):
+    """Weighted least squares for ordered intercepts, one column per SVI shape.
+
+    Use the min-max formula over contiguous weighted means. Few expiries per
+    date make this convenient for vectorizing over thousands of candidates.
+    A common lower bound clips the projection after pooling.
+    """
+    y = np.asarray(values, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    if len(y) != len(w) or not len(y) or np.any(w <= 0):
+        raise ValueError("positive weight per expiry required")
+    w = w.reshape((-1,) + (1,) * (y.ndim - 1))
+    result = []
+    for j in range(len(y)):
+        starts = []
+        for i in range(j + 1):
+            means = np.cumsum((w * y)[i:], axis=0) / np.cumsum(w[i:], axis=0)
+            starts.append(means[j - i :].min(axis=0))
+        result.append(np.maximum(floor, np.max(starts, axis=0)))
+    return np.stack(result)
+
+
 def joint_fit(samples):
     """One shape per date. Increasing offsets enforce calendar ordering."""
     if not samples:
@@ -84,8 +106,8 @@ def joint_fit(samples):
         B = b * (1 + abs(rho))
         # Sufficient conditions for positive density at all log strikes.
         floor = np.maximum(abs(m) * B, B**2 / np.maximum(1 - B**2 / 4, 1e-10)) + 1e-10
-        offsets = np.maximum.accumulate(
-            [np.maximum(floor, y - b * z) for z, y, _ in means], axis=0
+        offsets = isotonic(
+            [y - b * z for z, y, _ in means], [n for _, _, n in means], floor
         )
         err = b * b * xx - 2 * b * xy
         for a, (z, y, n) in zip(offsets, means):

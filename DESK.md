@@ -96,7 +96,7 @@ Each market has six books. For mixed training, widening the transition reduced t
 
 #### Magnitudes and paired uncertainty
 
-[Effects and scores](site/data/effects.json) · [Resampling code](scripts/desk_inference.py). For each comparison compute 100 × (1 − new CVaR / reference CVaR). A positive number favors the change. Draw 1,000 bootstrap samples of whole paths with replacement and recompute each tail. Within each market the same indices apply to all books and training choices, with independent streams across markets (126000–126002). Each draw also recomputes the median of 18 percentage reductions. Percentiles 2.5 and 97.5 are pointwise, conditional on fitted networks and these fixed books. They omit retraining, model selection and uncertainty about other markets. Worst cases are selected descriptively.
+[Effects and scores](site/data/effects.json) · [Resampling code](src/dhlab/desk/inference.py). For each comparison compute 100 × (1 − new CVaR / reference CVaR). A positive number favors the change. Draw 1,000 bootstrap samples of whole paths with replacement and recompute each tail. Within each market the same indices apply to all books and training choices, with independent streams across markets (126000–126002). Each draw also recomputes the median of 18 percentage reductions. Percentiles 2.5 and 97.5 are pointwise, conditional on fitted networks and these fixed books. They omit retraining, model selection and uncertainty about other markets. Worst cases are selected descriptively.
 
 | Change | Median reduction [95% interval] | Worst reduction | Market and book |
 |---|---:|---:|---|
@@ -151,6 +151,38 @@ Starting 2024-06-24, each decision uses all earlier spreads closed strictly befo
 | Combined | 321.10 | 57.45 | 6.09 | −25.97 to 90.93 |
 | Generalist | 298.42 | 48.44 | 4.64 | Reference |
 
+#### Calibration history
+
+[Selection code](src/dhlab/desk/calibration.py) · [All intervals](site/data/desk_history.json). Increasing the minimum history delays the first evaluation. Each fit still uses every eligible closed entry. At 60 trades, only three observations define the calibration tail for a search over 55 combinations. The estimates are sensitive to a few losses.
+
+| Minimum closed | First entry | Test size | Delta | Scaled | Band | Combined | Network |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 60 | 2024-06-24 | 257 | 301.97 | 328.15 | 301.76 | 321.10 | 298.42 |
+| 100 | 2024-09-16 | 217 | 305.73 | 342.17 | 305.49 | 333.73 | 303.28 |
+| 150 | 2024-12-23 | 163 | 336.90 | 358.84 | 337.27 | 348.70 | 334.91 |
+| 200 | 2025-04-09 | 113 | 372.23 | 366.68 | 373.58 | 350.38 | 369.17 |
+
+To isolate history length, take the last N eligible spreads in entry order at each fit and evaluate all windows on the same 113 entries from April 9, 2025. Both tables show CVaR in BRL per spread. The common test tail has only six observations.
+
+| Window | Delta | Scaled | Band | Combined | Network |
+|---|---:|---:|---:|---:|---:|
+| 60 | 372.23 | 340.93 | 380.27 | 334.93 | 369.17 |
+| 100 | 372.23 | 366.68 | 382.46 | 369.51 | 369.17 |
+| 150 | 372.23 | 377.26 | 373.61 | 369.16 | 369.17 |
+| 200 | 372.23 | 377.26 | 370.54 | 374.57 | 369.17 |
+
+All four gap intervals include zero for every history and block length (10, 20, 40, 60). The bootstrap holds the realized sequence of selected rules fixed. Longer blocks yield few distinct chunks on this short span.
+
+#### Empirical CVaR conventions
+
+For the 322 spreads, 5% corresponds to 16.1 trades. The desk rounds up using [tail](src/dhlab/desk/study.py). The earlier [metrics bootstrap statistic](src/dhlab/metrics.py) uses the integer part with a minimum of one. The fractional check adds 10% of the 17th worst loss to the worst 16 and divides by 16.1. The comparison below uses identical losses and preserves each original experiment. At multiples of 20 observations all three definitions coincide.
+
+| Tail size | Delta | Network | Gap in BRL |
+|---|---:|---:|---:|
+| 16 | 298.04 | 294.96 | 3.08 |
+| 16.1 | 297.21 | 294.12 | 3.10 |
+| 17 | 290.22 | 286.98 | 3.24 |
+
 ### Shared cost limits
 
 [Code](scripts/desk_budget.py) · [Results](site/data/budget.json). For each market, book and sign, both policies resize fixed target paths by 0 to 1.5 in steps of 0.05, clipped to ±200. Select minimum net CVaR under the same mean cost cap on 5,000 validation paths. Zero size guarantees feasibility. Freeze sizes on 20,000 fresh paths. Seeds 84000 and 85000 plus market index. Depth 40. Each market shares shocks across books and signs. The 1,000 paired percentile draws hold fits and sizes fixed. Caps constrain validation means only.
@@ -161,13 +193,23 @@ Starting 2024-06-24, each decision uses all earlier spreads closed strictly befo
 | 75% | 30 | 16 | 2 | 0 |
 | 100% | 22 | 15 | 0 | 2 |
 
+[Band search](src/dhlab/desk/budget.py) adds 12 half-widths (0, 1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64 shares) for each of the 31 delta multipliers. The half-width shrinks near zero exposure using the same ramp as the linear rule. Clamp the previous holding around scaled delta, then enforce ±200 shares. Select among 372 settings on the same validation paths. This gives the classical rule more tuning choices than the 31 network sizes. Width zero is eligible. At each budget resample identical path indices for all three policies and rerank each tail. Positive gaps favor the network.
+
+| Cap | Network wins vs band search | Median gap USD | Intervals favoring net / band / neither | Band overruns |
+|---|---:|---:|---:|---:|
+| 50% | 5/36 | −2.14 | 4 / 27 / 5 | 9 |
+| 75% | 22/36 | +0.21 | 18 / 14 / 4 | 7 |
+| 100% | 19/36 | +0.08 | 18 / 14 / 4 | 11 |
+
+This exploratory extension reuses the budget test paths after inspecting the scaled-delta results. Intervals are pointwise, conditional on calibration and training, without multiplicity correction. The 108 comparisons share paths and budgets. Tight spending limits alone do not establish a neural advantage.
+
 Both sides can resize here. The earlier one-sided calibration uses different test paths. The change in win counts cannot be attributed solely to the cap.
 
 ### Repeated training
 
 [Code](scripts/desk_retrain.py) · [Results](site/data/retrain.json). Train six independent ensembles of 20 generalists with initialization seeds 72000–72119 and training sample seeds offset by 1000. Each group trades separately on the same 4,096 paths per market across six standard books. Compute delta CVaR minus each group’s CVaR, then average gaps. In 1,000 draws, resample whole paths together for every group and delta, rerank tails and compare the path-only interval with a crossed bootstrap that also resamples six whole ensembles with replacement. Groups share the same path draw. This estimates uncertainty in the mean across retrainings. Six groups give limited resolution for training variability.
 
-Only the Heston calendar changes winner across groups. Mean gap −$0.36, path-only interval [−0.84, 0.16], joint interval [−1.10, 0.33]. All new comparisons are exploratory with pointwise intervals.
+Against ordinary delta the generalist wins all six runs for 12 standard cases, loses all six for five cases and changes rank only for the Heston calendar. Mean gap −$0.36, path-only interval [−0.84, 0.16], joint interval [−1.10, 0.33]. All new comparisons are exploratory with pointwise intervals.
 
 ### Matching and execution
 

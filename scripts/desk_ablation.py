@@ -5,9 +5,9 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from desk_inference import contrast, draws, interval
 from desk_transfer import training_books
 
+from dhlab.desk.inference import contrast, draws, interval
 from dhlab.desk.market import LEGS
 from dhlab.desk.study import MODELS, dataset, evaluate, fit, predictions
 

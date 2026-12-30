@@ -10,8 +10,8 @@ from time import perf_counter_ns
 
 import numpy as np
 import torch
-from desk_inference import ROOT, load_general
 
+from dhlab.desk.inference import ROOT, load_general
 from dhlab.desk.market import _native, numpy_paths
 from dhlab.desk.study import MODELS, dataset, evaluate, predictions
 

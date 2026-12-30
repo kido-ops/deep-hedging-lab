@@ -340,7 +340,7 @@ def test_block_cash_and_selection(monkeypatch):
 
 def test_conditional_bootstrap(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
-    from desk_inference import contrast, draws
+    from dhlab.desk.inference import contrast, draws
 
     series = np.arange(1, 101, dtype=float)
     b = draws({"a": series, "b": series * 0.75}, 12, 35)
@@ -463,3 +463,61 @@ def test_research_samples():
                     assert x["gap"][0] == pytest.approx(
                         x["Delta"]["risk"] - x["General"]["risk"]
                     )
+                    assert x["Band"]["validation"] <= x["cap"]
+                    assert x["bandGap"][0] == pytest.approx(
+                        x["Band"]["risk"] - x["General"]["risk"]
+                    )
+                    assert x["bandGap"][1] <= x["bandGap"][2]
+    for level, wins in [("50", 5), ("75", 22), ("100", 19)]:
+        assert (
+            sum(
+                side[level]["bandGap"][0] > 0
+                for books in caps.values()
+                for signs in books.values()
+                for side in signs.values()
+            )
+            == wins
+        )
+    common = hist["minimum"]["200"]
+    for panel in hist["rolling"].values():
+        assert (panel["n"], panel["first"]) == (common["n"], common["first"])
+        for b, stats in panel["blocks"].items():
+            for k in ("Delta", "General"):
+                assert stats[k] == common["blocks"][b][k]
+
+
+def test_exact_tail_mass():
+    from dhlab.desk.inference import tail_conventions
+
+    assert tail_conventions([2] * 20 + [23]) == pytest.approx(
+        {"floor": 23, "ceil": 12.5, "fractional": 22}
+    )
+    assert set(tail_conventions(range(20)).values()) == {19}
+    assert set(tail_conventions([5]).values()) == {5}
+
+
+def test_window_uses_only_eligible_history():
+    from dhlab.desk.calibration import pick
+
+    keys = [(1, 0), (1, 1)]
+    rows = [
+        {"end": end, "candidates": {keys[0]: (a,), keys[1]: (b,)}}
+        for end, a, b in [(1, 0, 8), (5, 0, 10), (3, 3, 0)]
+    ]
+    assert pick(rows, 5, keys, 1) == keys[1]
+    assert pick(rows, 5, keys, 2) == keys[0]
+    with pytest.raises(ValueError):
+        pick(rows, 5, keys, 3)
+
+
+def test_budget_constraint():
+    from dhlab.desk.budget import select
+
+    assert select(
+        {
+            (1, 0): {"cost": 3, "risk": 1},
+            (1, 2): {"cost": 2, "risk": 2},
+            (0, 0): {"cost": 0, "risk": 3},
+        },
+        2,
+    ) == (1, 2)

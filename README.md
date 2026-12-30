@@ -5,7 +5,7 @@
 **When is a neural hedge worth the trading cost?** We compare average losses in each strategy’s worst 5% of outcomes (CVaR 95%).
 
 - **One option.** On 100,000 fresh Merton paths, 20 networks cut tail loss by **0.66%** versus the registered fixed-band benchmark. An adaptive rule erased the clear lead. [Study](RESEARCH.md)
-- **Portfolios.** A locally scaled delta beat the frozen network in **23 of 36** simulations. Giving both sides a spending limit changed the ranking. [Budget tests](DESK.md#shared-cost-limits)
+- **Portfolios.** At half the usual trading budget, the network beat scaled delta in **29/36** cases. Letting delta skip small trades reduced that to **5/36**. [Budget tests](DESK.md#shared-cost-limits)
 - **Brazilian options.** On 322 spreads the network cut estimated tail loss by **R$3.24** versus delta. The interval includes zero. [Replay](https://deep-hedging-lab.vercel.app/desk.html#history)
 
 ## Can a hedge make losses worse?
@@ -31,13 +31,25 @@ Against delta, the generalist reduced both CVaR and mean trading cost in 12/18 s
 
 **What if each book gets its own calibration?** On separate simulations, a single multiplier chosen on validation paths beat the frozen generalist on CVaR in **23/36** comparisons. The network had lower mean trading costs in **30/36**. Only the multiplier was tuned per market, book and direction. [Results and paired intervals](DESK.md#per-book-delta)
 
-With both policies sized under the same validation cost limit, the generalist had lower test CVaR in **29, 30 and 22 of 36** comparisons at 50%, 75% and 100% of ordinary delta’s validation cost. Actual spending can exceed the cap. Separately, six independent ensembles of 20 networks changed the winner versus delta in one of 18 standard cases (Heston calendar). [Uncertainty across fits](DESK.md#repeated-training)
+**Can a simple rule save money by trading less often?** On the same test paths, allowing a no-trade band changed the ranking. Each policy chooses its size under a common validation cost limit. The band search also tunes width. Costs can exceed the limit on new paths.
+
+| Cost limit relative to ordinary delta | Network wins vs scaled delta | Network wins vs scaled delta with optional band |
+|---|---:|---:|
+| 50% | 29/36 | 5/36 |
+| 75% | 30/36 | 22/36 |
+| 100% | 22/36 | 19/36 |
+
+At 50%, 27 paired intervals favored the band, four favored the network and five included zero. These are exploratory pointwise comparisons on shared paths. [Selection and intervals](DESK.md#shared-cost-limits)
+
+**How stable is the ranking?** Against ordinary delta, six independent ensembles of 20 networks consistently won 12 standard cases and consistently lost five. Only the Heston calendar changed winner. [Uncertainty across fits](DESK.md#repeated-training)
 
 ## Historical transfer to BOVA11 call spreads
 
 The frozen generalist scored R$286.98 versus R$290.22 for delta and R$423.49 without a hedge on 322 overlapping spreads. The estimated reduction versus delta was **R$3.24 per spread**, with a 95% interval of **−R$2.83 to +R$8.86** using 20-session blocks. Only 17 losses form each tail. All four block lengths leave the direction uncertain. This exploratory replay uses prior-session signals and closing quotes, with 37 delayed option exits. [Assumptions](DESK.md#historical-call-spread-replay) · [Interactive replay](https://deep-hedging-lab.vercel.app/desk.html#history)
 
 Each network now observes the shared ETF holding after fills. Rounding both hedges gives a R$3.48 gap. Dropping delayed exits gives R$2.84. Omitting one expiry at a time gives R$1.22–4.21. Both tails share 16 of 17 trades. On the 257 later entries with enough closed trades for calibration, differences against ordinary delta, scaled delta, a band and their combination all include zero at 20-session blocks.
+
+Varying the minimum history from 60 to 200 closed spreads changes the evaluation dates. We also fixed the same 113 later entries and varied the calibration window. Rankings moved, with every 95% gap interval spanning zero. Across three ways of counting the worst 5%, the full-sample delta gap ranged from R$3.08 to R$3.24. [History and rounding checks](DESK.md#calibration-history)
 
 ## Does the volatility assumption matter?
 

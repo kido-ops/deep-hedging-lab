@@ -42,3 +42,19 @@ def contrast(scores, boot, a, b):
     if scores[a] <= 0 or np.any(boot[a] <= 0):
         raise ValueError("relative contrast requires positive baseline")
     return interval(100 * (1 - scores[b] / scores[a]), 100 * (1 - boot[b] / boot[a]))
+
+
+def tail_conventions(loss):
+    """Compare empirical worst 5% conventions without changing historical scores."""
+    x = np.sort(np.asarray(loss, dtype=float))[::-1]
+    if x.ndim != 1 or not len(x):
+        raise ValueError("expected a nonempty vector")
+    n, remainder = divmod(len(x), 20)
+    total = x[:n].sum()
+    if remainder:
+        total += x[n] * remainder / 20
+    return {
+        "floor": float(x[: max(1, n)].mean()),
+        "ceil": float(tail(x)),
+        "fractional": float(total * 20 / len(x)),
+    }

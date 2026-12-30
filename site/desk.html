@@ -70,13 +70,14 @@
 <div id="scaled" aria-live="polite"></div>
 <p class="hint">Change the market and book above. Each direction uses the same 20,000 test paths per market, separate from the transfer panel. Depth 40, sticky moneyness. USD per portfolio. <a href="data/scaled.json">Results</a></p>
 <h3>What if both have the same spending limit?</h3>
-<p>Each side picks a position size on separate validation paths. The limit is a fraction of ordinary delta’s average trading cost. Actual spending can exceed it on fresh paths.</p>
+<p>A rule can trade less by shrinking its hedge or by ignoring small changes. At half of ordinary delta’s average trading cost, the network beat scaled delta in 29 of 36 cases. Allowing a no-trade band cut that count to 5.</p>
+<p class="hint">We choose from 31 sizes for each policy. The band also tests 12 widths including zero. The limit applies to average validation cost. Test costs can exceed it.</p>
 <label>Validation limit<select id="cap-level"></select></label>
 <div id="caps" aria-live="polite"></div>
 <p class="hint">USD per book. * Test cost exceeded the validation limit. <a href="data/budget.json">All budgets</a></p>
 <h3>Does another training run change the answer?</h3>
 <div id="repeat"></div>
-<p class="hint">Standard positions only. Six independent groups of 20 networks share 4,096 test paths per market. The second interval also resamples the six groups. Both are exploratory. <a href="data/retrain.json">All runs</a></p>
+<p class="hint">Against ordinary delta, the network won in all six runs for 12 of 18 standard cases, lost all six for five cases and split the Heston calendar. Six independent groups of 20 networks share 4,096 test paths per market. The second interval also resamples the six groups. Both are exploratory. <a href="data/retrain.json">All runs</a></p>
 </section>
 <section class="card research" id="history">
 <div class="eyebrow">B3 · 2024–25 · historical replay</div>
@@ -85,8 +86,13 @@
 <label>Resampling block<select id="history-block"></select></label>
 <div id="replay" aria-live="polite"></div>
 <h3>Give the rules time to learn</h3>
-<p>After 60 completed trades, we tune a delta multiplier, a no-trade band or both using only earlier closed positions. Compare all policies on the same later entries.</p>
+<p>Tune a multiplier, a band or both using closed trades only. Raising the minimum changes the test dates. Use fixed windows to compare different histories on the same 113 entries.</p>
+<label>Calibration sample<select id="history-mode"><option value="minimum">All past trades after a minimum</option><option value="rolling">Fixed window · common test dates</option></select></label>
+<label>Closed trades<select id="history-length"></select></label>
 <div id="walk"></div>
+<h3>Where does the worst 5% end?</h3>
+<p>Five percent of 322 is 16.1. The desk averages the worst 17 losses. Fractional weighting counts the 16 worst plus a tenth of the next loss, divided by 16.1.</p>
+<div id="rounding"></div>
 <h3>Does one expiry drive the result?</h3>
 <div id="sensitivity"></div>
 <p class="hint">BRL per spread. ETF cost is the mean half-spread expense on share trades. All losses include financing and option spreads. The 322 overlapping entries cover 24 expiries. Just 17 losses form each tail. The ETF hedge closes after ten sessions. Option exits were delayed in 37 cases. <a href="data/desk_history.json">Replay data</a></p>

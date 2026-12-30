@@ -89,16 +89,25 @@ function portfolio(data){
   const h=data.history.blocks[val("history-block")];
   html("replay",table(["Policy","CVaR","Mean loss","ETF cost"],Object.entries(h).map(([k,v])=>[k,f(v.risk),f(v.mean),f(v.etfCost)]))+
     `<p>Delta minus generalist: R$ ${f(h.Delta.gap[0])}. The 95% interval (${interval(h.Delta.gap)}) includes zero. The advantage remains uncertain.</p>`);
-  { const cap=data.caps[m][name][val("scale-sign")][val("cap-level")];
-  html("caps",`<p>${m} · ${name} · ${val("scale-sign")} · limit $${cap.cap.toFixed(3)}</p>`+
-    table(["Policy","Size ×","Cost","CVaR"],["Delta","General"].map(k=>{
+  {
+  const level=val("cap-level"), cap=data.caps[m][name][val("scale-sign")][level];
+  const rows=Object.values(data.caps).flatMap(books=>Object.values(books).flatMap(signs=>Object.values(signs).map(x=>x[level])));
+  const wins=k=>rows.filter(r=>r[k][0]>0).length;
+  html("caps",`<p>At ${level}%, the network won ${wins("gap")}/36 against scaled delta and ${wins("bandGap")}/36 against the band search.</p>
+    <p>${m} · ${name} · ${val("scale-sign")} · limit $${cap.cap.toFixed(3)} · selected band half-width up to ${cap.Band.width} shares.</p>`+
+    table(["Policy","Size ×","Cost","CVaR"],["Delta","Band","General"].map(k=>{
       const r=cap[k];return [k,f(r.a),r.cost.toFixed(3)+(r.cost>cap.cap?"*":""),f(r.risk)];
-    }))+`<p>Scaled delta minus scaled generalist, 95% interval: ${interval(cap.gap)} USD.</p>`);
+    }))+table(["Rule vs net","Gap","95% interval"],[["Scaled delta",signed(cap.gap[0]),interval(cap.gap)],["Band search",signed(cap.bandGap[0]),interval(cap.bandGap)]])+
+    '<p class="hint">Positive favors the network. Each paired interval uses 1,000 draws with policies fixed. Cases share paths within markets. No multiple-testing adjustment.</p>');
   const run=data.repeat[m][name];
   html("repeat",`<p>${m} · ${name} · standard. Ordinary delta minus generalist in USD, one gap per group: ${run.gaps.map(x=>signed(x)).join(", ")}.</p>`+
     table(["Resample","Mean gap","95% interval"],[["Paths",signed(run.paths[0]),interval(run.paths)],["Both",signed(run.joint[0]),interval(run.joint)]]));
-  const w=data.history.walk,d=data.history.diagnostics,ex=Object.entries(d.expiries);
-  html("walk",`<p>${w.n} spreads from ${w.first}. Positive gaps favor the network. Intervals use the selected block length.</p>`+
+  const length=val("history-length"), mode=val("history-mode");
+  const w=mode==="minimum" && length==="60" ? data.history.walk : data.history[mode][length];
+  const rounding=data.history.rounding;
+  html("rounding",table(["Tail","Delta","Net","Gap"],[["16","floor"],["16.1","fractional"],["17","ceil"]].map(([n,k])=>[n,f(rounding.Delta[k]),f(rounding.General[k]),f(rounding.Delta[k]-rounding.General[k])])));
+  const d=data.history.diagnostics,ex=Object.entries(d.expiries);
+  html("walk",`<p>${w.n} spreads from ${w.first}. The worst ${Math.ceil(w.n/20)} losses form each tail. Positive gaps favor the network. Intervals use the selected block length.</p>`+
     table(["Policy","CVaR","95% gap interval"],Object.entries(w.blocks[val("history-block")]).map(([k,v])=>[k,f(v.risk),k==="General"?"Reference":interval(v.gap)])));
   const gaps=ex.map(([,v])=>v.gap);
   html("sensitivity",`<p>Full sample · ${d.joint} of the 17 worst trades overlap. Omitting one expiry at a time puts the delta minus network gap between R$ ${f(Math.min(...gaps))} and R$ ${f(Math.max(...gaps))}. Whole shares give R$ ${f(d.whole)}. Keeping only the ${d.timelyN} timely exits gives R$ ${f(d.timely)}, a hindsight check.</p>`+
@@ -163,7 +172,8 @@ function start(data){
   };
   el("exposure").oninput=ramps;
   ramps();
-  options("cap-level",[50,75,100],75,"%");
+  options("history-length",[60,100,150,200],60);
+  options("cap-level",[50,75,100],50,"%");
   options("history-block",[10,20,40,60],20," sessions");
   options("book-name",Object.keys(data.books),"Calendar");
   fetch("data/b3_svi.json").then(r=>r.json()).then(historical).catch(()=>html("b3results","B3 results unavailable."));

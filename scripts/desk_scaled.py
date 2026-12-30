@@ -4,8 +4,8 @@ import json
 
 import numpy as np
 import torch
-from desk_inference import ROOT, draws, interval, load_general
 
+from dhlab.desk.inference import ROOT, draws, interval, load_general
 from dhlab.desk.market import LEGS
 from dhlab.desk.study import MODELS, dataset, evaluate, linear, predictions
 

@@ -4,14 +4,17 @@ import itertools
 import json
 import math
 import sys
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 import torch
 from b3_options import read, valid
 from desk_b3 import implied
-from desk_inference import ROOT, interval, load_general
 
+from dhlab.desk import calibration
+from dhlab.desk.calibration import pick
+from dhlab.desk.inference import ROOT, interval, load_general, tail_conventions
 from dhlab.desk.market import bs
 from dhlab.desk.study import predictions, tail
 
@@ -69,36 +72,9 @@ def cash_loss(u, quotes, carry, credit, debit):
     return debit - cash, fees
 
 
-@torch.no_grad()
-def feedback(signals, nets, quotes, whole=False, virtual=False):
-    held = torch.zeros(1)
-    result = []
-    for t, a in enumerate(torch.tensor(signals, dtype=torch.float32)):
-        if virtual or valid(*quotes[t][1:]):
-            held = torch.stack([net.step(a[None, :], held) for net in nets]).mean(0)
-            if whole:
-                held = held.round()
-        result.append(held.item())
-    return result
-
-
-def band(delta, quotes, a, w):
-    held = 0.0
-    path = []
-    for t, d in enumerate(delta):
-        if valid(*quotes[t][1:]):
-            held = min(max(held, a * d - w), a * d + w)
-        path.append(held)
-    return path
-
-
-def pick(rows, day, grid):
-    done = [r for r in rows if r["end"] < day]
-    if len(done) < 60:
-        return (1, 0)
-    return min(
-        grid, key=lambda key: tail(np.array([r["candidates"][key][0] for r in done]))
-    )
+feedback = partial(calibration.feedback, tradable=valid)
+band = partial(calibration.band, tradable=valid)
+WINDOWS = (60, 100, 150, 200)
 
 
 def diagnostics(rows):
@@ -274,22 +250,32 @@ def run(folder):
             for w in (0, 1, 2, 4, 8)
         ]
         row["candidates"] = {key: score(band(delta, etf, *key)) for key in grid}
-        row["ready"] = sum(r["end"] < j for r in entries) >= 60
+        row["closed"] = sum(r["end"] < j for r in entries)
         for name, choices in [
             ("Scaled", [k for k in grid if k[1] == 0]),
             ("Band", [k for k in grid if k[0] == 1]),
             ("Combined", grid),
         ]:
             row[name] = row["candidates"][pick(entries, j, choices)]
+            if row["closed"] >= max(WINDOWS):
+                for length in WINDOWS:
+                    row[f"{name}{length}"] = row["candidates"][
+                        pick(entries, j, choices, length)
+                    ]
         entries.append(row)
     n = stop - start
-    ready = [r for r in entries if r["ready"]]
-    offset = ready[0]["index"]
-    test = [dict(r, index=r["index"] - offset) for r in ready]
-    return {
-        "hashes": hashes,
-        "diagnostics": diagnostics(entries),
-        "walk": {
+
+    def panel(minimum, window=None):
+        ready = [r for r in entries if r["closed"] >= minimum]
+        offset = ready[0]["index"]
+        test = []
+        for r in ready:
+            row = dict(r, index=r["index"] - offset)
+            if window is not None:
+                for key in ("Scaled", "Band", "Combined"):
+                    row[key] = r[f"{key}{window}"]
+            test.append(row)
+        return {
             "n": len(test),
             "first": dates[start + offset].isoformat(),
             "blocks": {
@@ -301,7 +287,19 @@ def run(folder):
                 )
                 for b in (10, 20, 40, 60)
             },
+        }
+
+    expanding = {str(k): panel(k) for k in WINDOWS}
+    return {
+        "hashes": hashes,
+        "diagnostics": diagnostics(entries),
+        "rounding": {
+            k: tail_conventions([r[k][0] for r in entries])
+            for k in ("Delta", "General")
         },
+        "walk": expanding.pop("60"),
+        "minimum": expanding,
+        "rolling": {str(k): panel(max(WINDOWS), k) for k in WINDOWS},
         "eligibleDays": n,
         "selected": selected,
         "missing": missing,

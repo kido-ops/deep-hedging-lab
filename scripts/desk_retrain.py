@@ -5,9 +5,9 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import torch
-from desk_inference import ROOT, draws, interval
 from desk_transfer import training_books
 
+from dhlab.desk.inference import ROOT, draws, interval
 from dhlab.desk.market import LEGS
 from dhlab.desk.study import MODELS, dataset, evaluate, fit, linear, predictions, tail
 

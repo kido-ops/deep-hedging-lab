@@ -226,6 +226,31 @@ Across budgets the network won 46 of 108 risk comparisons against the optional b
 | 75% | 25 / 11 | 10 / 4 | 13 / 4 |
 | 100% | 9 / 27 | 5 / 12 | 3 / 12 |
 
+#### What changed in the retest?
+
+We matched market, book, position direction and budget across [original results](site/data/budget.json) and [retest](site/data/retest.json). These two diagnostics were chosen after inspecting the results.
+
+**Target size.** Among cases with `Band.width > 0`, compare the fitted multiplier `Band.a` with `Delta.a` at the same validation spending limit. All 61 selected a larger multiplier with the band. The medians use that same subset on both sides.
+
+| Limit | Positive widths | Larger multiplier | Median without band | Median with band |
+|---|---:|---:|---:|---:|
+| 50% | 27 | 27 | 0.50 | 1.00 |
+| 75% | 25 | 25 | 0.75 | 1.00 |
+| 100% | 9 | 9 | 1.00 | 1.10 |
+
+Skipping small trades may leave room for a larger hedge target. Width and multiplier were selected jointly, so this comparison cannot isolate the effect of width. Holdings depend on the previous position and the band boundaries.
+
+**Ranking stability.** Compute rule CVaR minus network CVaR on each sample using unrounded scores. A change means the two gaps have opposite signs. Group cases by whether the original pointwise paired 95% interval (`bandGap`) included zero.
+
+| Limit | Included zero | Changes in that group | Excluded zero | Changes in that group |
+|---|---:|---:|---:|---:|
+| 50% | 5 | 3 | 31 | 0 |
+| 75% | 4 | 3 | 32 | 0 |
+| 100% | 4 | 4 | 32 | 0 |
+| Total | 13 | 10 | 95 | 0 |
+
+Three of the 13 uncertain rankings stayed the same. All 95 intervals excluding zero retained their direction. A single retest with shared paths and frozen policies cannot establish 95% coverage or predict stability after retraining. [Automated checks](tests/test_desk.py) verify both diagnostics by budget.
+
 #### Pareto comparison
 
 Compare net CVaR and realized mean trading cost on unrounded values. Positive differences (classical minus network) on both measures favor the network, two negative differences favor the classical rule, and opposite signs indicate a trade-off. Neither sample has exact ties. CVaR already includes cost. These counts summarize point estimates without adding costs a second time or testing joint significance.

@@ -78,7 +78,7 @@
 <h3>Who cut both risk and cost?</h3>
 <p>Each row compares 36 cases. A Pareto win means one policy had lower CVaR and lower mean trading cost. In a trade-off, the safer policy cost more.</p>
 <div id="pareto" aria-live="polite"></div>
-<p class="hint">We froze the network and all selected settings, then drew 20,000 new paths in each of three markets. Cases within a market share paths. The retest checks simulation noise. <a href="data/retest.json">Retest data</a></p>
+<p class="hint">We froze the network and all selected settings, then drew 20,000 new paths in each of three markets. Cases within a market share paths. Across all budgets, all 10 ranking changes came from the 13 intervals including zero. This checks sensitivity to simulated shocks. It cannot establish interval coverage. <a href="data/retest.json">Retest data</a></p>
 <h3>Does another training run change the answer?</h3>
 <div id="repeat"></div>
 <p class="hint">Against ordinary delta, the network won in all six runs for 12 of 18 standard cases, lost all six for five cases and split the Heston calendar. Six independent groups of 20 networks share 4,096 test paths per market. The second interval also resamples the six groups. Both are exploratory. <a href="data/retrain.json">All runs</a></p>

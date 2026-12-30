@@ -110,12 +110,20 @@ function portfolio(data){
   };
   const again=data.retest.markets[m][name][val("scale-sign")][level];
   const detail=(label,r)=>[label,gap(r).toFixed(4),(r.Band.cost-r.General.cost).toFixed(4)];
-  const flips=Object.entries(data.caps).flatMap(([market,books])=>
-    Object.entries(books).flatMap(([book,signs])=>Object.entries(signs).map(([sign,v])=>
-      gap(v[level])*gap(data.retest.markets[market][book][sign][level])<0))).filter(Boolean).length;
-  html("pareto",`<p>At ${level}%, the rule selected a positive width in ${positive.length}/36 cases and zero in ${rows.length-positive.length}. Of its ${rows.filter(r=>gap(r)<0).length} original CVaR wins, ${positive.filter(r=>gap(r)<0).length} used a positive width.</p>`+
+  const higher=positive.filter(r=>r.Band.a>r.Delta.a).length;
+  const includesZero=r=>r.bandGap[1]<=0 && r.bandGap[2]>=0;
+  const flips=[];
+  for(const [market,books] of Object.entries(data.caps)){
+    for(const [book,signs] of Object.entries(books)){
+      for(const [sign,v] of Object.entries(signs)){
+        const test=data.retest.markets[market][book][sign][level];
+        if(gap(v[level])*gap(test)<0) flips.push(v[level]);
+      }
+    }
+  }
+  html("pareto",`<p>At ${level}%, the rule selected a positive width in ${positive.length}/36 cases and zero in ${rows.length-positive.length}. Of its ${rows.filter(r=>gap(r)<0).length} original CVaR wins, ${positive.filter(r=>gap(r)<0).length} used a positive width.</p><p>In ${higher} of ${positive.length} positive-width cases, the band used a larger delta multiplier. Actual holdings can differ from the target.</p>`+
     table(["Both lower","Rule","Net","Trade-off"],[["Original",...split(rows)],["Retest",...split(fresh)]])+
-    `<p>The rule had lower CVaR in ${fresh.filter(r=>gap(r)<0).length}/36 retests. The winner changed in ${flips} cases at this limit.</p><p>${m} · ${name} · ${val("scale-sign")}<br>Rule minus network in USD. Negative favors the rule.</p>`+
+    `<p>The rule had lower CVaR in ${fresh.filter(r=>gap(r)<0).length}/36 retests. The CVaR winner changed in ${flips.filter(includesZero).length} of ${rows.filter(includesZero).length} cases whose original 95% interval included zero and in ${flips.filter(r=>!includesZero(r)).length} of ${rows.filter(r=>!includesZero(r)).length} cases whose interval excluded zero.</p><p>${m} · ${name} · ${val("scale-sign")}<br>Rule minus network in USD. Negative favors the rule.</p>`+
     table(["Sample","CVaR gap","Cost gap"],[detail("Original",cap),detail("Retest",again)]));
   const run=data.repeat[m][name];
   html("repeat",`<p>${m} · ${name} · standard. Ordinary delta minus generalist in USD, one gap per group: ${run.gaps.map(x=>signed(x)).join(", ")}.</p>`+

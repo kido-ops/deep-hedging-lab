@@ -230,8 +230,8 @@ const SLIDES = [
   },
   {
     id: "portfolio", chap: "Portfolio desk", title: "Why buy and sell the same shares?",
-    body: () => `<p>One option needs 30 shares bought and another needs 20 sold. Combine the orders and buy just 10. That’s net delta.</p><p>The linear rule scales that number and adds an offset. Joint net averages 20 networks. Try Heston. Tick the box to keep volatility tied to the strike and see how the comparison changes.</p>`,
-    take: () => "At half the trading budget, the rule chose to skip small trades in 27 of 36 cases. In nine it chose zero width and followed scaled delta. It reduced severe losses in 31 cases, but also spent less in only seven. On fresh paths those counts were 30 and eight.",
+    body: () => `<p>One option needs 30 shares bought and another needs 20 sold. Combine the orders and buy just 10. That’s net delta. The linear rule scales it and adds an offset. Joint net averages 20 networks. Try Heston and toggle the strike setting.</p><p>In a separate budget test, a no-trade band lets you keep the shares you have when the target moves a little. Across three budgets, all 61 cases with a positive band set a larger target multiplier than the rule without a band.</p>`,
+    take: () => "At half the budget, the classical rule cut severe losses in 31 of 36 cases and also cost less in seven. Across all 108 comparisons, the winner changed 10 times on fresh paths. All 10 came from the 13 cases where the original 95% interval allowed a tie.",
     visual: "portfolio",
   },
   {

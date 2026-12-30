@@ -559,3 +559,41 @@ def test_frozen_budget_retest(level, widths, expected, changes):
             if r.get("Band", {}).get("width") == 0:
                 assert r["Band"]["risk"] == pytest.approx(r["Delta"]["risk"])
     assert (wins[0] != wins[1]).sum() == changes
+
+
+@pytest.mark.parametrize(
+    "level,positive,medians,uncertain,changes",
+    [
+        ("50", 27, (0.50, 1.00), 5, 3),
+        ("75", 25, (0.75, 1.00), 4, 3),
+        ("100", 9, (1.00, 1.10), 4, 4),
+    ],
+)
+def test_budget_targets_and_ranking_changes(
+    level, positive, medians, uncertain, changes
+):
+    root = Path(__file__).parents[1] / "site/data"
+    original = json.loads((root / "budget.json").read_text())
+    fresh = json.loads((root / "retest.json").read_text())["markets"]
+    sizes = []
+    intervals = []
+    flips = []
+    for market, books in original.items():
+        for book, signs in books.items():
+            for sign, levels in signs.items():
+                row = levels[level]
+                test = fresh[market][book][sign][level]
+                if row["Band"]["width"] > 0:
+                    sizes.append((row["Delta"]["a"], row["Band"]["a"]))
+                gap, lo, hi = row["bandGap"]
+                assert gap == pytest.approx(
+                    row["Band"]["risk"] - row["General"]["risk"]
+                )
+                intervals.append(lo <= 0 <= hi)
+                flips.append(gap * (test["Band"]["risk"] - test["General"]["risk"]) < 0)
+    assert len(sizes) == positive and all(b > a for a, b in sizes)
+    assert np.median(sizes, axis=0) == pytest.approx(medians)
+    assert len(intervals) == 36 and sum(intervals) == uncertain
+    assert sum(flips) == changes and not np.any(
+        np.asarray(flips) & ~np.asarray(intervals)
+    )

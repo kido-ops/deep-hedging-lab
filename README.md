@@ -49,7 +49,12 @@ At 50%, 27 paired intervals favored the classical rule, four favored the network
 | 75% | 25 / 11 | 4 | 11 | 21 |
 | 100% | 9 / 27 | 1 | 14 | 21 |
 
-At 50%, 26 of the rule’s 31 CVaR wins used a positive width. The other five used zero. We froze every choice and replayed all 108 comparisons on 60,000 new simulated paths. The network again won 46 cases overall, though ten individual winners changed. At 50% the rule cut both risk and cost in eight retests. [Explore both samples](https://deep-hedging-lab.vercel.app/desk.html#budgets) · [Retest design and results](DESK.md#frozen-policy-retest)
+At 50%, 26 of the rule’s 31 CVaR wins used a positive width. The other five used zero. We froze every choice and replayed all 108 comparisons on 60,000 new simulated paths. The network again won 46 cases overall. At 50% the rule cut both risk and cost in eight retests. [Explore both samples](https://deep-hedging-lab.vercel.app/desk.html#budgets) · [Retest design and results](DESK.md#frozen-policy-retest)
+
+**Two patterns across the three budgets** ([breakdown](DESK.md#what-changed-in-the-retest))
+
+- In all **61 cases with a positive width**, the calibrated band used a larger delta multiplier than the same rule fitted without a band. At the tightest budget the median multiplier rose from 0.50 to 1.00 in those 27 cases. The multiplier sets the target. Actual holdings can differ.
+- **All 10 CVaR winner changes** came from the 13 comparisons whose original paired 95% interval included zero. The other 95 comparisons kept their winner. This describes one retest with frozen settings.
 
 **How stable is the ranking?** Against ordinary delta, six independent ensembles of 20 networks consistently won 12 standard cases and consistently lost five. Only the Heston calendar changed winner. [Uncertainty across fits](DESK.md#repeated-training)
 

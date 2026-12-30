@@ -8,6 +8,12 @@
 - **Stronger benchmark.** Neither group of 20 clearly beat an adaptive rule that knows the jump law. A separate Merton specialist beat it in a later exploratory test.
 - **Brazilian options.** With tighter prior quotes, all three classical rules had lower estimated tail loss at the five-session target. At expiry the differences remained uncertain. [Liquidity analysis](#b3-liquidity)
 
+### Portfolio desk · exploratory extension
+
+[Methods and build instructions](DESK.md) · [Data and fitted weights](site/data/desk.json) · [C++ kernels](native/desk.cpp)
+
+Open `/desk.html` on the local server. Explore a four-leg portfolio, a synthetic volatility surface, order execution and a cost-constrained hedge. The desk uses separate simulated paths and its own small neural policy. With a 40-share book depth and a smile tied to moneyness, netting cut mean execution cost by 67–70% versus trading each leg separately. The joint network reduced test CVaR relative to net delta in Merton and Heston but increased it in GBM. These estimates are conditional on one book, one fit and synthetic fills.
+
 <details>
 <summary>Research questions, tools and data sources</summary>
 

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portfolio desk · Deep Hedging Lab</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="desk.css">
+</head>
+<body>
+<main class="wrap">
+<nav><a href="index.html">← Deep Hedging Lab</a><span>RESEARCH / 02</span></nav>
+<header><div class="eyebrow">Portfolio desk · Synthetic study</div>
+<h1>What does protection cost?</h1>
+<p class="lede">Four options share one underlying. Choose a market and a trading budget, then see how the hedge performs on unseen paths.</p>
+</header>
+<div id="loading" role="status">Loading the desk…</div>
+<div id="desk" hidden>
+<section class="controls">
+<label>Market<select id="market"><option>Merton</option><option>GBM</option><option>Heston</option></select></label>
+<label>Smile follows<select id="sticky"><option value="moneyness">Moneyness</option><option value="strike">Strike</option></select></label>
+<label>Shares per level<select id="depth"><option>10</option><option selected>40</option><option>100</option></select></label>
+<label>Mean cost budget<select id="budget"></select></label>
+</section>
+<div class="stats" id="result" aria-live="polite"></div>
+<div class="pair">
+<section class="card">
+<div class="eyebrow">01 / Selection · 5,000 paths</div>
+<h2>Cost and tail risk</h2>
+<div id="plot"></div>
+<div class="legend"><span>● Efficient</span><span>◆ Selected</span><span>○ Other policies</span></div>
+<p class="hint">Each point is a policy. The frontier keeps the lowest tail loss attainable at each cost in this menu. Equal steps on the horizontal axis represent larger dollar changes as costs grow.</p>
+</section>
+<section class="card">
+<div class="eyebrow">02 / Test · 20,000 paths</div>
+<h2>Same paths, different hedges</h2>
+<div id="compare"></div>
+<p id="finding"></p>
+</section>
+</div>
+<details><summary>All policies and risk measures</summary><div class="scroll" id="full"></div>
+<p>CVaR 95% averages each strategy’s worst 5% of losses. All legs are marked after ten sessions. Hedge positions start and end flat. The highlighted policy minimizes this measure within the validation budget. Test costs can exceed the budget. A band trades only beyond its width in shares. Joint net learns a portfolio band. Delta + vega can also trade a call.</p></details>
+<div class="pair">
+<section class="card">
+<div class="eyebrow">03 / Positions · spot $100</div>
+<h2>Stress a four-leg book</h2><div id="legs"></div>
+<p class="hint"><button type="button" class="btn" id="reset">Reset legs</button> Edit quantities for this stress panel only. The policy study above uses the original positions. Multiplier one.</p>
+<div id="greeks" class="mini"></div>
+<h3>Instantaneous stress</h3>
+<div class="scroll" id="stress"></div>
+<p class="hint">Unhedged P&amp;L in dollars at time zero. Columns shift all strike volatilities by percentage points. Rows change spot.</p>
+</section>
+<section class="card">
+<div class="eyebrow">04 / Synthetic implied volatility</div>
+<h2>The shape of the smile</h2>
+<div id="surface"></div>
+<label>Highlight maturity<select id="tenor"></select></label>
+<div id="slice"></div><p id="quality" class="hint"></p>
+</section>
+</div>
+<div class="pair">
+<section class="card">
+<div class="eyebrow">05 / Order book · price then time</div><h2>Walk the book</h2>
+<div class="inputs"><label>Direction<select id="side"><option>Buy</option><option>Sell</option></select></label>
+<label>Order size<select id="size"></select></label></div>
+<div id="fills" aria-live="polite"></div>
+<p class="hint">The mid is $100. Depth follows the control above. Two resting orders split each level 40/60. Same-price orders fill in arrival order. The book resets after each sweep.</p>
+<h3>What if you wait at the bid?</h3>
+<p class="hint">Separate queue experiment · Buy 25 shares. Use the selected depth as the initial queue. After 20 events buy any remainder at the ask.</p>
+<div id="queue"></div>
+<p class="hint">Delay is measured in events. Fill is the average fraction bought passively. Full is the chance of buying all 25 passively. Costs are per order versus a fixed midpoint. No adverse price moves are modeled.</p>
+</section>
+<section class="card">
+<div class="eyebrow">06 / Native simulation</div>
+<h2>NumPy and C++17</h2>
+<div id="bench"></div>
+<p class="hint">Median milliseconds over seven runs for 50,000 paths × 10 steps. Same random inputs, generated before timing. Includes output allocation. Pricing, training and order execution are excluded.</p>
+<p id="machine"></p><div id="memory"></div><p class="hint">Peak process memory includes Python, imports, random inputs and output buffers. Each backend ran in its own process.</p>
+</section>
+</div>
+<footer>Exploratory simulation · Zero rates · One fitted network · No live orders or observed fills. Costs cover hedge trades only. The surface and execution assumptions are illustrative. <a href="data/desk.json">Download results</a></footer>
+</div>
+</main>
+<script src="js/desk.js"></script>
+</body></html>

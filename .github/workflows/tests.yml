@@ -26,6 +26,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]"
+      - name: Build native desk kernels
+        run: python scripts/build_desk.py
       - name: Python tests and JS parity tests
         run: pytest -q
       - name: Site data is in sync with the study

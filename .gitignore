@@ -9,3 +9,4 @@ logs/
 results/heston_optimum.npz
 results/realdata_local.json
 .env*
+*.so

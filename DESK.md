@@ -226,6 +226,21 @@ Across budgets the network won 46 of 108 risk comparisons against the optional b
 | 75% | 25 / 11 | 10 / 4 | 13 / 4 |
 | 100% | 9 / 27 | 5 / 12 | 3 / 12 |
 
+#### Repeated settings across budgets
+
+The 108 budget comparisons cover three markets, six books, two directions and three caps. For the optional band versus the network, **104 configurations are distinct** when we group by market, book, direction, delta multiplier, band half-width and network multiplier, leaving out the cap.
+
+In four standard Merton books, raising the cap from 75% to 100% left both policies unchanged. The table gives the settings selected at both limits.
+
+| Book | Delta multiplier | Maximum half-width (shares) | Network multiplier |
+|---|---:|---:|---:|
+| Iron condor | 0.90 | 1 | 0.85 |
+| Butterfly | 1.10 | 1 | 0.90 |
+| Half size | 0.75 | 0 | 0.85 |
+| Double size | 0.75 | 0 | 0.80 |
+
+Within each sample, the two caps produced identical CVaR and mean cost for each policy in these four books. We retain both rows to show what changing the budget did. The 46/108 network wins count budget scenarios. Shared paths within markets also make the 104 distinct configurations statistically dependent. This count applies only to the optional-band comparison.
+
 #### What changed in the retest?
 
 We matched market, book, position direction and budget across [original results](site/data/budget.json) and [retest](site/data/retest.json). These two diagnostics were chosen after inspecting the results.

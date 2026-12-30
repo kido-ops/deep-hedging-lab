@@ -597,3 +597,41 @@ def test_budget_targets_and_ranking_changes(
     assert sum(flips) == changes and not np.any(
         np.asarray(flips) & ~np.asarray(intervals)
     )
+
+
+def test_repeated_budget_settings():
+    root = Path(__file__).parents[1] / "site/data"
+    original = json.loads((root / "budget.json").read_text())
+    fresh = json.loads((root / "retest.json").read_text())["markets"]
+    groups = {}
+    for market, books in original.items():
+        for book, signs in books.items():
+            for sign, levels in signs.items():
+                for cap, row in levels.items():
+                    rule = row["Band"]
+                    key = (
+                        market,
+                        book,
+                        sign,
+                        rule["a"],
+                        rule["width"],
+                        row["General"]["a"],
+                    )
+                    groups.setdefault(key, set()).add(cap)
+    assert len(groups) == 104
+    assert sum(map(len, groups.values())) == 108
+    repeated = {key for key, caps in groups.items() if len(caps) > 1}
+    assert repeated == {
+        ("Merton", "Iron condor", "standard", 0.90, 1, 0.85),
+        ("Merton", "Butterfly", "standard", 1.10, 1, 0.90),
+        ("Merton", "Half size", "standard", 0.75, 0, 0.85),
+        ("Merton", "Double size", "standard", 0.75, 0, 0.80),
+    }
+    for key in repeated:
+        assert groups[key] == {"75", "100"}
+        market, book, sign = key[:3]
+        for sample in (original, fresh):
+            pair = sample[market][book][sign]
+            for policy in ("Band", "General"):
+                for metric in ("risk", "cost"):
+                    assert pair["75"][policy][metric] == pair["100"][policy][metric]

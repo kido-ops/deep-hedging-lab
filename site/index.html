@@ -166,7 +166,8 @@
       <p>When one option calls for buying shares and another calls for selling, how much can we save by combining orders? Net delta combines them. Linear scales that hedge and adds an offset that shrinks with exposure. Joint net averages 20 networks. Does the extra complexity help?</p>
       <p>Delta + vega also trades an option to manage volatility risk. That extra instrument makes it a different comparison.</p>
       <p>At half the usual delta budget, the classical rule chose a positive band width in 27 of 36 cases. In the other nine it followed scaled delta. It cut both tail loss and trading cost versus the network in seven cases, then eight on fresh simulations.</p>
-      <p>Across all three budgets, every positive-width case (61 of 108) used a larger delta multiplier than the rule without a band. All 10 changes in the tail-risk winner came from the 13 cases whose original 95% interval included zero. <a href="desk.html#budgets">Compare risk and cost →</a></p>
+      <p>Across all three budgets, every positive-width case (61 of 108) used a larger delta multiplier than the rule without a band. All 10 changes in the tail-risk winner came from the 13 cases whose original 95% interval included zero.</p>
+      <p>The 108 comparisons cover 104 distinct configurations. In four Merton portfolios, raising the budget from 75% to 100% left both hedges unchanged. <a href="desk.html#budgets">Compare risk and cost →</a></p>
       <p>Across six independent training runs against ordinary delta, the network always won in 12 standard cases, always lost in five and split one. The Brazilian replay showed no clear winner across four calibration lengths. <a href="desk.html#history">Explore the replay, equal budgets and six training runs →</a></p>
       <a href="tour.html#portfolio">Walk through the example →</a>
     </div>

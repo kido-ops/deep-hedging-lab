@@ -12,9 +12,17 @@
 
 [Open the desk](https://deep-hedging-lab.vercel.app/desk.html) · [Guided example](https://deep-hedging-lab.vercel.app/tour.html#portfolio) · [Methods and build instructions](DESK.md) · [Data and fitted weights](site/data/desk.json) · [C++ kernels](native/desk.cpp)
 
-The desk combines four option positions, fits an SVI implied volatility surface to 77 synthetic quotes and simulates fills across order book levels. Compare 16 policies across 18 settings (three markets × two surface conventions × three depths). Choose a cost budget on the validation frontier and inspect the result on separate test paths. Editing positions changes only the instant stress test.
+**A two-parameter rule closes most of the gap in Merton.** The rule scales the net stock hedge and adds a fixed position. We compared 19 policies in 18 settings, including a positive-width band around this rule and a delta that reprices the volatility smile. The ensemble averages positions from 20 fits before trading.
 
-With 40 shares per level and sticky moneyness, combining stock orders in Merton cut mean trading costs from $3.13 to $0.94. Over ten sessions, the average loss in the worst 5% of 20,000 paths fell from $187.93 with net delta to $159.95 with the network. In GBM it **rose** from $49.16 to $71.08. Delta + vega uses an additional option. This exploratory comparison uses one network fit and simulated liquidity.
+| Simulated market | Net delta | Linear | Ensemble | Linear minus ensemble [95% interval] |
+|---|---:|---:|---:|---:|
+| GBM | 50.01 | 49.40 | 80.72 | −31.32 [−32.46, −30.18] |
+| Merton | 192.16 | 161.00 | 160.94 | +0.07 [−1.68, +1.82] |
+| Heston | 101.36 | 87.87 | 87.07 | +0.80 [+0.11, +1.42] |
+
+USD per four-leg portfolio, ten sessions, 40 shares per level, sticky moneyness. CVaR 95% on 20,000 fresh paths per market. Differences use unrounded scores. Paired intervals condition on fitted policies and are unadjusted for multiple comparisons. The linear rule was tuned separately by market. On six additional books the ensemble lost to the linear rule in all six GBM comparisons and results were mixed elsewhere.
+
+The desk uses simulated liquidity. Unsold hedge calls stay in inventory when positive bids run out. Editing positions changes only the instant stress test. A separate [BOVA11 calibration](site/data/b3_svi.json) found lower held-out volatility error for SVI than flat volatility on four of six expiry slices. This checks same-day interpolation, with no inference about executable returns.
 
 After installing the development dependencies, run `python scripts/build_desk.py` to compile the C++17 kernels, then `PYTHONPATH=src python scripts/desk_study.py` to regenerate the snapshot. Run `python scripts/serve.py` and open [the local desk](http://localhost:5217/desk.html). The checked-in snapshot also works without a compiler.
 
@@ -423,7 +431,7 @@ python3.12 -m venv .venv
 2. **Replay CVaR and B3 using saved weights.** Follow the [input download commands](FOLLOWUP.md#reproduction) to set `INPUTS` to an absolute directory containing `b32024.zip`, `b32025.zip` and `selic.json`. Run `scripts/run_followup.sh "$INPUTS"`. This also fetches US and FX histories. For just the registered comparison, run `PYTHONPATH=src:scripts .venv/bin/python scripts/cvar_eval.py`.
 3. **Retrain the CVaR extension.** With the same inputs, run `TRAIN=1 scripts/run_followup.sh "$INPUTS"`. This regenerates the extension’s weights and ten fitted classical bands before completing the replay. Keep the original checkpoints for historical diagnostics.
 
-**Checkpoint inventory.** The repository contains 331 neural weight files, including fine-tunes. This counts saved policies across experiments. The registered ensemble uses only 20.
+**Checkpoint inventory.** The repository contains 331 neural weight files, including fine-tunes. This counts saved policies across experiments. The registered ensemble uses only 20. The 20 additional desk fits are stored together in desk.json and excluded from this file count.
 
 | Pipeline | Checkpoints | Breakdown |
 |---|---:|---|

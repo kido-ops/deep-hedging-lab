@@ -37,3 +37,12 @@ tr.active{color:var(--good);background:color-mix(in srgb,var(--nn) 10%,transpare
 #legs td{padding-block:4px}
 #bench table,#memory table{font-size:13px}
 @media(max-width:400px){#bench td,#bench th,#memory td,#memory th{font-size:11px;padding-inline:2px}}
+@media(max-width:480px){
+  #transfer table{table-layout:fixed}
+  #transfer th:first-child{width:28%}
+  #transfer th:last-child{width:29%}
+  #transfer :is(th,td){padding-inline:1px;white-space:normal;overflow-wrap:anywhere}
+  #transfer td:last-child{font-size:11px}
+  #intervals :is(th,td){padding-inline:1px}
+}
+#intervals td,#compare td,#blocked td{white-space:normal}

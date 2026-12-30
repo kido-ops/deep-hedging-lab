@@ -50,10 +50,21 @@ function portfolio(data){
   const k=row.choices[val("budget")],r=row.test[k];
   html("result",stats([["Selected hedge",k],["Test cost",usd(r.cost)],["Test CVaR 95%",usd(r.risk)],["Test loss SD",usd(r.sd)]]));
   plot(row,k);
-  const labels=[...new Set(["Separate","Net delta","Delta + vega","Joint net","Unhedged",k])];
+  const labels=[...new Set(["Separate","Net delta","Linear","Linear band","Smile delta","Delta + vega","Joint net","Unhedged",k])];
   html("compare",table(["Policy","Cost","Mean loss","CVaR"],labels.map(n=>{
     const a=row.test[n];return [n,f(a.cost),f(a.mean),f(a.risk)];
   }),k));
+  const signed=x=>(x>0?"+":"")+f(x);
+  const interval=([,lo,hi])=>signed(lo)+" to "+signed(hi);
+  html("intervals",table(["Comparator","Gap","95% interval"],Object.entries(row.ci).map(([name,c])=>[name,signed(c[0]),interval(c)])));
+  const fits=[...row.fits].sort((a,b)=>a-b);
+  const [a,b,w]=row.params["Linear band"];
+  html("fit-report",`Linear multiplies net delta by ${f(a)} and adds ${b} shares. Linear band allows a deviation of ${w} shares. Smile delta reprices the options after a small stock move. Individual fits ranged from ${usd(fits[0])} to ${usd(fits.at(-1))}, median ${usd((fits[9]+fits[10])/2)}. ${row.training ? "Mean individual CVaR "+usd(row.training.mean)+" (SD "+usd(row.training.sd)+"). Resampling training seeds gives a 95% interval of "+row.training.meanInterval.map(usd).join(" to ")+" for that mean on fixed test paths." : ""}`);
+  const m=val("market"), transfer=data.transfer[m];
+  html("transfer-intro",`${m} · We kept the original rules and model weights fixed, then changed the positions. All six checks use sticky moneyness and 20,000 fresh paths per book, shared across books.`);
+  html("transfer",table(["Book","Linear","Joint net","95% gap"],Object.entries(transfer).map(([name,r])=>[name,f(r.test.Linear.risk),f(r.test["Joint net"].risk),interval(r.ci.Linear)])));
+  const order=row.test["Delta + vega"];
+  html("blocked",table(["Test paths","Count"],[["Incomplete sale at least once",order.partial],["Inventory at close",order.residual]]));
   const saving=1-row.test["Net delta"].cost/row.test.Separate.cost;
   html("finding",`Netting cut mean trading cost by <strong>${pct(saving)}</strong> versus separate orders. ${k} cost ${usd(row.validation[k].cost)} in validation and ${usd(r.cost)} on test paths. ${r.cost>+val("budget")?"<strong>Test cost exceeded the budget.</strong>":""}`);
   html("full",table(["Policy","Validation cost","Validation CVaR","Test cost","Mean loss","Test SD","Test CVaR","Shares traded"],Object.entries(row.test).map(([n,a])=>[n,...[row.validation[n].cost,row.validation[n].risk,a.cost,a.mean,a.sd,a.risk,a.turn].map(f)]),k));
@@ -82,7 +93,17 @@ function book(data){
   html("fills",`<p>VWAP <b>$${(100+dir*cost/+val("size")).toFixed(4)}</b> · Cost <b>${usd(cost)}</b> · ${trades.length} fills</p>`+
     table(["Fill price","Depth used","Shares"],trades.map(row=>[usd(100+dir*row.offset/100),`<div class="bar" style="width:${pct(row.size/+val("depth"))}"></div>`,f(row.size)])));
 }
+function historical({snapshots}){
+  options("b3date",snapshots.map(s=>s.date),snapshots[0].date);
+  const show=()=>{
+    const s=snapshots.find(x=>x.date===val("b3date"));
+    html("b3results",table(["Sessions","Fit","Held out","SVI","Flat"],s.slices.map(x=>[x.days,x.fit,x.hold,f(x.rmse),f(x.flat)])));
+  };
+  el("b3date").onchange=show;
+  show();
+}
 function start(data){
+  fetch("data/b3_svi.json").then(r=>r.json()).then(historical).catch(()=>html("b3results","B3 results unavailable."));
   options("budget",Object.keys(data.cases["Merton-moneyness"]["40"].choices).map(Number).sort((a,b)=>a-b),2," USD");
   options("size",[10,25,50,100,150,200],100);
   options("tenor",data.tenors,45," days");

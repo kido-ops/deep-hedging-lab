@@ -241,3 +241,6 @@ kbd { font: 500 12px var(--font-ui); display: inline-block; min-width: 22px; tex
   .t-cover .t-vis { max-height: calc(100dvh - 104px); overflow-y: auto; justify-content: flex-start; }
   .t-toc button { padding-block: clamp(4px, calc(4vh - 24px), 11px); }
 }
+
+.t-vis .book-card {max-height:100%;overflow-y:auto}
+.t-vis .book-card a {scroll-margin-bottom:100px}

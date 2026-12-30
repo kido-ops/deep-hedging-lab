@@ -7,7 +7,7 @@ from ._native import Book
 
 def sweep(size, depth, half=0.01, tick=0.01):
     """Exact cost versus mid for an aggressive order on the uniform ladder."""
-    if depth <= 0 or tick <= 0 or half < 0:
+    if depth <= 0 or tick <= 0 or np.any(half < 0):
         raise ValueError("invalid ladder")
     q = np.abs(size)
     n = np.floor(q / depth)
@@ -100,3 +100,27 @@ def passive_experiment(depth, latency, n=2000, seed=654):
         "mean_cost": float(np.mean(paid)),
         "mean_fill_event": float(np.mean(waits)) if waits else None,
     }
+
+
+def option_fills(mid, target, depth):
+    """Round quotes out to cents. Carry unfilled sells and mark terminal inventory."""
+    if depth <= 0 or np.any(mid < 0) or not np.isfinite(mid).all():
+        raise ValueError("invalid option ladder")
+    bid = np.floor(100 * mid + 1e-10) - 3
+    ask = np.ceil(100 * mid - 1e-10) + 3
+    pos = np.zeros(len(mid))
+    fee = np.zeros_like(pos)
+    partial = np.zeros(len(pos), bool)
+    path = []
+    for t in range(mid.shape[1]):
+        wanted = target[:, t] if t < target.shape[1] else 0.0
+        order = wanted - pos
+        filled = np.maximum(order, -depth * np.maximum(bid[:, t], 0))
+        partial |= filled > order + 1e-10
+        half = np.where(
+            filled > 0, ask[:, t] / 100 - mid[:, t], mid[:, t] - bid[:, t] / 100
+        )
+        fee += sweep(filled, depth, half)
+        pos = pos + filled
+        path.append(pos)
+    return np.stack(path[:-1], 1), fee, partial, pos

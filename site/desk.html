@@ -10,7 +10,7 @@
 <body>
 <main class="wrap">
 <nav><a href="index.html">← Deep Hedging Lab</a><a href="tour.html#portfolio">Guided tour →</a></nav>
-<header><div class="eyebrow">Portfolio desk · Synthetic study</div>
+<header><div class="eyebrow">Portfolio desk · Simulation and B3 quotes</div>
 <h1>What does protection cost?</h1>
 <p class="lede">Four options share one underlying. Choose a market and a trading budget, then see how the hedge performs on unseen paths.</p>
 </header>
@@ -34,12 +34,29 @@
 <section class="card">
 <div class="eyebrow">02 / Test · 20,000 paths</div>
 <h2>Same paths, different hedges</h2>
-<div id="compare"></div>
+<div class="scroll" id="compare"></div>
 <p id="finding"></p>
 </section>
 </div>
 <details><summary>All policies and risk measures</summary><div class="scroll" id="full"></div>
-<p>CVaR 95% averages each strategy’s worst 5% of losses. All legs are marked after ten sessions. Hedge positions start and end flat. The highlighted policy minimizes this measure within the validation budget. Test costs can exceed the budget. A band trades only beyond its width in shares. Joint net learns a portfolio band. Delta + vega can also trade a call.</p></details>
+<p>CVaR 95% averages each strategy’s worst 5% of losses. All legs are marked after ten sessions. Hedges start flat. Unsold calls are marked at the final mid. The highlighted policy minimizes this measure within the validation budget. Test costs can exceed the budget. A band trades only beyond its width in shares. Joint net averages the positions of 20 networks. Delta + vega can also trade a call.</p></details>
+<div class="pair">
+<section class="card">
+<div class="eyebrow">Paired tests · same settings as above</div>
+<h2>Does learning help?</h2>
+<p>Each number subtracts the network ensemble’s tail loss from the named hedge’s. Positive values favor the ensemble. An interval spanning zero leaves the direction unclear.</p>
+<div class="scroll" id="intervals"></div>
+<p id="fit-report" class="hint"></p>
+<p class="hint">1,000 paired resamples of test paths. Pointwise 95% intervals hold training fixed. These exploratory comparisons share paths.</p>
+</section>
+<section class="card">
+<div class="eyebrow">Unseen books · fixed depth 40</div>
+<h2>What changes on a new book?</h2>
+<p id="transfer-intro"></p>
+<div class="scroll" id="transfer"></div>
+<p class="hint">Test CVaR in USD. Each interval shows linear minus ensemble. Compare within rows because position sizes differ. Choose a different market at the top.</p>
+</section>
+</div>
 <div class="pair">
 <section class="card">
 <div class="eyebrow">03 / Positions · spot $100</div>
@@ -56,6 +73,23 @@
 <div id="surface"></div>
 <label>Highlight maturity<select id="tenor"></select></label>
 <div id="slice"></div><p id="quality" class="hint"></p>
+</section>
+</div>
+<div class="pair">
+<section class="card">
+<div class="eyebrow">B3 · BOVA11 calls</div>
+<h2>Does a smile fit real quotes?</h2>
+<p>Pick a trading date. We hid every fourth strike and estimated its implied volatility using a fitted curve (SVI) or a single average (flat).</p>
+<label>Trading date<select id="b3date"></select></label>
+<div id="b3results"></div>
+<p class="hint">Root mean squared error in volatility points. Lower is better. Each row is one expiry. Closing bid and ask midpoints, flat Selic and zero distributions assumed. Same-day interpolation only. The simulator above still uses synthetic prices. <a href="data/b3_svi.json">Fitted curves</a></p>
+</section>
+<section class="card">
+<div class="eyebrow">Execution limits</div>
+<h2>When buyers run out</h2>
+<p>The extra hedge call can only sell into bids of one cent or more. A partial sale leaves calls in inventory. The stock hedge follows the actual fill.</p>
+<div id="blocked"></div>
+<p class="hint">Counts cover 20,000 test paths for delta + vega under the selected market, depth and smile. Remaining calls are marked at mid, so closing the position later may cost more.</p>
 </section>
 </div>
 <div class="pair">
@@ -78,7 +112,7 @@
 <p id="machine"></p><div id="memory"></div><p class="hint">Peak process memory includes Python, imports, random inputs and output buffers. Each backend ran in its own process.</p>
 </section>
 </div>
-<footer>Exploratory simulation · Zero rates · One fitted network · No live orders or observed fills. Costs cover hedge trades only. The surface and execution assumptions are illustrative. <a href="data/desk.json">Download results</a></footer>
+<footer>Exploratory simulation · Zero rates · 20 fits on one book · No live orders or observed fills. Costs cover hedge trades only. The surface and execution assumptions are illustrative. <a href="data/desk.json">Download results</a></footer>
 </div>
 </main>
 <script src="js/desk.js"></script>

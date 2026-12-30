@@ -105,3 +105,70 @@ def test_surface_marking_uses_current_information_only():
     before = mark(paths, p)
     paths[:, 6:, 0] *= 1.1
     np.testing.assert_array_equal(before[:, :6], mark(paths, p)[:, :6])
+
+
+def test_partial_bid_carry_and_terminal_mark():
+    from dhlab.desk.execution import option_fills
+
+    # Buy 3, only two can be sold at $0.01, then no buyer at the close.
+    mid = np.array([[0.10, 0.04, 0.02], [0.1, 0.03, 0.05]])
+    held, fee, partial, end = option_fills(mid, np.array([[3.0, 0.0], [3.0, 0.0]]), 2)
+    np.testing.assert_allclose(held, [[3, 1], [3, 3]])
+    np.testing.assert_allclose(fee, [0.16, 0.20])
+    assert partial.all()
+    np.testing.assert_allclose(end, [1, 0])
+
+
+def test_smile_delta_and_strike_control():
+    from dhlab.desk.study import dataset
+
+    p = calibrate()[0]
+    fixed = dataset("GBM", 10, 5, p, "strike")
+    moving = dataset("GBM", 10, 5, p)
+    np.testing.assert_allclose(fixed["smile"], fixed["book"][:, :-1, 1], atol=0.0001)
+    assert abs(moving["smile"][0, 0] - fixed["smile"][0, 0]) > 0.1
+
+
+def test_paired_tail_shift_and_band():
+    from dhlab.desk.study import linear, paired
+
+    loss = np.arange(100.0)
+    result = paired({"Joint net": loss, "offset": loss + 2}, 9, 39)
+    np.testing.assert_allclose(result["offset"], [2, 2, 2])
+    book = np.zeros((1, 4, 4))
+    book[0, :3, 1] = [-10, -9, -1]
+    np.testing.assert_allclose(linear({"book": book}, 1, 0, 2).ravel(), [8, 8, 3])
+
+
+def test_extended_snapshot():
+    root = Path(__file__).parents[1] / "site/data"
+    data = json.loads((root / "desk.json").read_text())
+    assert len(set(map(tuple, data["seeds"]))) == len(data["weights"]) == 20
+    for rows in data["cases"].values():
+        for r in rows.values():
+            assert len(r["test"]) == 19 and len(r["fits"]) == 20
+            assert r["params"]["Linear band"][2] > 0
+            assert r["training"]["mean"] == pytest.approx(np.mean(r["fits"]))
+            for k, (v, lo, hi) in r["ci"].items():
+                assert lo <= hi and v == pytest.approx(
+                    r["test"][k]["risk"] - r["test"]["Joint net"]["risk"]
+                )
+            order = r["test"]["Delta + vega"]
+            assert 0 <= order["residual"] <= order["partial"]
+    for books in data["transfer"].values():
+        assert set(books) == set(data["books"]) and len(books) == 6
+    b3 = json.loads((root / "b3_svi.json").read_text())
+    assert len(b3["snapshots"]) == 3
+    for snap in b3["snapshots"]:
+        assert snap["slices"]
+        for sl in snap["slices"]:
+            assert sl["hold"] >= 3 and sl["rmse"] >= 0
+
+
+def test_b3_inversion_and_rejection(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    from desk_b3 import call, implied
+
+    price = call(100, 98, 0.25, 0.1, 0.27)
+    assert implied(price, 100, 98, 0.25, 0.1) == pytest.approx(0.27)
+    assert implied(0, 100, 98, 0.25, 0.1) is None

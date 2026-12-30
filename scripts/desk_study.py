@@ -16,7 +16,17 @@ from dhlab.desk.market import (
     calibrate,
     diagnostics,
 )
-from dhlab.desk.study import MODELS, dataset, fit, frontier, grid, select
+from dhlab.desk.study import (
+    DEPTHS,
+    MODELS,
+    compare,
+    dataset,
+    fit,
+    frontier,
+    predictions,
+    select,
+    tune,
+)
 
 
 def main():
@@ -25,7 +35,9 @@ def main():
     checks = diagnostics(params)
     if any(checks.values()):
         raise ValueError(checks)
-    net = fit(params)
+    seeds = [(a, b) for a in range(320, 325) for b in range(340, 344)]
+    nets = [fit(params, *pair) for pair in seeds]
+    print("trained", flush=True)
     raw = {
         "params": params.tolist(),
         "quotes": quotes.tolist(),
@@ -37,7 +49,11 @@ def main():
         "benchmark": benchmark(),
         "cases": {},
         "fills": {},
-        "weights": {k: v.tolist() for k, v in net.state_dict().items()},
+        "seeds": seeds,
+        "weights": [
+            {k: v.tolist() for k, v in net.state_dict().items()} for net in nets
+        ],
+        "transfer": {},
     }
     raw["passive"] = {}
     for depth in (10, 40, 100):
@@ -49,14 +65,20 @@ def main():
         }
     for i, model in enumerate(MODELS):
         for sticky in ("moneyness", "strike"):
-            valid = grid(dataset(model, 5000, 72000 + i, params, sticky), net)
-            d = dataset(model, 20000, 73000 + i, params, sticky)
-            test = grid(d, net)
+            valid = dataset(model, 5000, 82000 + i, params, sticky)
+            cfg = tune(valid)
+            vp = predictions(valid, nets)
+            d = dataset(model, 20000, 83000 + i, params, sticky)
+            tp = predictions(d, nets)
             rows = {}
-            for depth, scores in valid.items():
-                rows[depth] = {
+            for dep in DEPTHS:
+                scores, _ = compare(valid, vp, dep, cfg[dep])
+                test, extra = compare(d, tp, dep, cfg[dep], 9100 + i)
+                rows[str(dep)] = {
+                    **extra,
+                    "params": cfg[dep],
                     "validation": scores,
-                    "test": test[depth],
+                    "test": test,
                     "frontier": frontier(scores),
                     "choices": {
                         str(b): select(scores, b) for b in (0, 0.5, 1, 2, 4, 8, 16, 32)
@@ -64,6 +86,31 @@ def main():
                 }
             raw["cases"][model + "-" + sticky] = rows
             print(model, sticky, rows["40"]["frontier"], flush=True)
+    books = {
+        "Short straddle": [[1, 100, 30, -50], [-1, 100, 30, -50]],
+        "Iron condor": [
+            [-1, 90, 30, 50],
+            [-1, 95, 30, -50],
+            [1, 105, 30, -50],
+            [1, 110, 30, 50],
+        ],
+        "Calendar": [[1, 100, 30, -60], [1, 100, 90, 60]],
+        "Butterfly": [[1, 95, 60, 50], [1, 100, 60, -100], [1, 105, 60, 50]],
+        "Half size": (LEGS[:-1] * [1, 1, 1, 0.5]).tolist(),
+        "Double size": (LEGS[:-1] * [1, 1, 1, 2]).tolist(),
+    }
+    raw["books"] = books
+    for i, model in enumerate(MODELS):
+        raw["transfer"][model] = {}
+        cfg = raw["cases"][model + "-moneyness"]["40"]["params"]
+        for name, book in books.items():
+            legs = np.vstack([book, LEGS[-1]])
+            sample = dataset(model, 20000, 84000 + i, params, legs=legs)
+            results, extra = compare(
+                sample, predictions(sample, nets), 40, cfg, 9200 + i
+            )
+            raw["transfer"][model][name] = {"test": results, **extra}
+            print(model, name, flush=True)
     raw["greeks"] = d["book"][0, 0].tolist()
     raw["stress"] = []
     raw["legStress"] = []

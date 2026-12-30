@@ -230,8 +230,8 @@ const SLIDES = [
   },
   {
     id: "portfolio", chap: "Portfolio desk", title: "Why buy and sell the same shares?",
-    body: () => `<p>Imagine four options. One needs 30 shares bought and another needs 20 sold. Combine the orders and buy just 10. That’s the idea behind net delta.</p><p>Joint net is a network trained to hedge all four together. Switch from Merton (jumps) to GBM (no jumps) and watch which stock hedge loses less in bad outcomes.</p>`,
-    take: () => "Delta + vega also buys or sells an option to offset changes in volatility. Check its trading cost. This separate simulation uses one network fit.",
+    body: () => `<p>One option needs 30 shares bought and another needs 20 sold. Combine the orders and buy just 10. That’s net delta.</p><p>The linear rule scales that number and adds a fixed position. Joint net averages 20 networks. Switch markets and compare their worst losses.</p>`,
+    take: () => "Delta + vega also trades an option. Open the desk to see partial sales, uncertainty intervals and six new portfolios. A separate check uses Brazilian quotes.",
     visual: "portfolio",
   },
   {

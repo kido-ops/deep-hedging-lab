@@ -14,19 +14,22 @@ export async function portfolio(el) {
     const select = card.querySelector("select");
     function update() {
       const market = select.value;
-      const results = cases[market + "-moneyness"]["40"].test;
-      const names = ["Separate", "Net delta", "Joint net", "Delta + vega"];
+      const row = cases[market + "-moneyness"]["40"];
+      const results = row.test;
+      const names = ["Separate", "Net delta", "Linear", "Joint net", "Delta + vega"];
       const max = Math.max(...names.map(n => results[n].risk));
       const rows = names.map(name => {
         const {cost, risk} = results[name];
         return `<tr><th scope="row">${name}</th><td>$${cost.toFixed(2)}</td>
           <td>$${risk.toFixed(2)}<i style="width:${100*risk/max}%"></i></td></tr>`;
       }).join("");
-      const diff = results["Joint net"].risk - results["Net delta"].risk;
+      const [gap, low, high] = row.ci.Linear;
+      const diff = -gap;
       card.querySelector("div").innerHTML = `
         <table><caption>Average trading cost and average loss in the worst 5% of outcomes, including costs</caption>
         <thead><tr><th>Hedge</th><th>Cost</th><th>Worst 5%</th></tr></thead><tbody>${rows}</tbody></table>
-        <p>In ${market}, the network’s severe losses averaged $${Math.abs(diff).toFixed(2)} ${diff > 0 ? "more" : "less"} than net delta’s.</p>`;
+        <p>In ${market}, the ensemble’s severe losses averaged $${Math.abs(diff).toFixed(2)} ${diff > 0 ? "more" : "less"} than the linear rule’s.</p>
+        <small>Linear minus ensemble · 95% paired interval [${low.toFixed(2)}, ${high.toFixed(2)}] USD. ${low <= 0 && high >= 0 ? "The direction is uncertain." : "Exploratory, with training held fixed."}</small>`;
     }
     select.onchange = update;
     update();

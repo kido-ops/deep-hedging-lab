@@ -163,9 +163,9 @@
     <div>
       <div class="eyebrow">Portfolio desk · exploratory simulation</div>
       <h2>Four options, one hedge</h2>
-      <p>When one option calls for buying shares and another calls for selling, how much can we save by combining orders? Compare separate trades with a single stock hedge (net delta) and a network trained on the whole portfolio (joint net).</p>
+      <p>When one option calls for buying shares and another calls for selling, how much can we save by combining orders? Net delta combines them. Linear scales that hedge and adds a fixed number of shares. Joint net averages 20 networks. Does the extra complexity help?</p>
       <p>Delta + vega also trades an option to manage volatility risk. That extra instrument makes it a different comparison.</p>
-      <p>Explore the implied volatility surface, see how orders fill and choose a hedge under a cost limit. A C++17 engine generated the simulations offline.</p>
+      <p>Explore 19 policies, six unseen portfolios and partial fills in a C++17 simulation. A separate check fits volatility curves to real BOVA11 quotes.</p>
       <a href="tour.html#portfolio">Walk through the example →</a>
     </div>
     <div id="book-results"></div>
